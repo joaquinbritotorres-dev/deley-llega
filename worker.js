@@ -1,4 +1,5 @@
 import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, sincronizarPedidos, registrarCierre, fechaEc, contar } from './metricas.js';
+import { problema, revisarCron } from './salud.js';
 import { calcularDescuento, revisarComprobante, PROMPT_COMPROBANTE, comandoAbono } from './abono.js';
 import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
@@ -534,6 +535,7 @@ export default {
     if (p === '/cepillo' && req.method === 'GET') return paginaServir(req, env, ctx, '/cepillo');
     if (p === '/panel') return servirPanel(req, env);
     await cargarProductosD1(c, env);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(revisarCron(env, (t) => avisarAdmin(c, t)).catch(() => {}));
     c.origen = url.origin;
     try {
       await ycCargar(c, env);
@@ -1286,6 +1288,8 @@ async function waEnviar(c, env, p, payload, tipo, textoVisible, silencio) {
   const r = await waApi(c, `${c.WA_PHONE_ID}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: p.telefono, ...payload });
   if (r.ok) {
     const id = r.messages && r.messages[0] && r.messages[0].id;
+    await problema(env, 'wa_token', false, { avisar: (t) => avisarAdmin(c, t), resuelto: '✅ WhatsApp volvió a enviar mensajes.' }).catch(() => {});
+    if (c.ycActivo) await problema(env, 'ycloud_saldo', false, { avisar: (t) => avisarAdmin(c, t), resuelto: '✅ YCloud ya tiene saldo: los mensajes vuelven a salir.' }).catch(() => {});
     await registrar(env, p, 'out', tipo, textoVisible, id);
     await actualizar(env, p.id, { ultimo_msg_bot: ahora() });
     if (!silencio) await linea(c, env, p, `<i>okaa: ${esc(textoVisible)}</i>`);
@@ -1294,7 +1298,7 @@ async function waEnviar(c, env, p, payload, tipo, textoVisible, silencio) {
   await registrar(env, p, 'error', tipo, `${textoVisible}\n[${r.codigo}] ${r.detalle}`);
   if (!silencio) await linea(c, env, p, `⛔ No se pudo enviar el WhatsApp: ${esc(r.motivo)}\n\n<i>${esc(String(textoVisible).slice(0, 500))}</i>`, botonWa(p, textoVisible));
   if (Number(r.codigo) === 131026) await marcarSinWhatsApp(c, env, p);
-  if (Number(r.codigo) === 190) await avisarAdmin(c, '⚠️ El token de WhatsApp venció. Hay que poner uno nuevo en Cloudflare (WA_TOKEN).');
+  if (Number(r.codigo) === 190) await problema(env, 'wa_token', true, { avisar: (t) => avisarAdmin(c, t), mensaje: '⚠️ <b>El token de WhatsApp venció.</b> Hay que poner uno nuevo en Cloudflare (WA_TOKEN). Mientras tanto no sale ningún mensaje.' }).catch(() => {});
   if (sinSaldo(r.codigo, r.detalle)) await avisoSaldo(c, env);
   return { ok: false, ...r };
 }
@@ -1305,10 +1309,8 @@ function sinSaldo(codigo, detalle) {
 
 // YCloud aparta saldo antes de mandar cada mensaje (aunque al final salga gratis): con $0 no sale nada.
 async function avisoSaldo(c, env) {
-  const antes = Number(await ajuste(env, 'aviso_saldo')) || 0;
-  if (ahora() - antes < 6 * H) return;
   await guardarAjuste(env, 'aviso_saldo', String(ahora()));
-  await avisarAdmin(c, '⛔ <b>YCloud no tiene saldo</b>: el bot no puede mandar ningún WhatsApp (ni respuestas ni avisos) hasta que recargues.\nRecarga aquí: https://www.ycloud.com/console/#/app/billing/buyCredits');
+  await problema(env, 'ycloud_saldo', true, { avisar: (t) => avisarAdmin(c, t), mensaje: '⛔ <b>YCloud no tiene saldo</b>: el bot no puede mandar ningún WhatsApp (ni respuestas ni avisos) hasta que recargues.\nRecarga aquí: https://www.ycloud.com/console/#/app/billing/buyCredits' }).catch(() => {});
 }
 
 // Antes de cada respuesta a una clienta: muestra "escribiendo..." y espera un poco según lo largo del mensaje,
@@ -4182,6 +4184,15 @@ function estadoHumano(e) {
     ENTREGADO: 'entregado', CANCELADO: 'cancelado', DEVUELTO: 'devuelto', SIN_WHATSAPP: 'pedido recibido', CHAT: 'sin pedido abierto' })[e] || e;
 }
 
+async function saludIA(c, falla, e) {
+  try {
+    await problema(c.env, 'ia', falla, {
+      umbral: 3, avisar: (t) => avisarAdmin(c, t), resuelto: '✅ La IA volvió a responder.',
+      mensaje: `⚠️ <b>La IA no responde</b> (${esc(String((e && e.message) || e || '').slice(0, 150))}). Mientras tanto el bot usa sus respuestas fijas y te pasa los chats que no entiende. Revisa el saldo y la clave en Alibaba Model Studio.`,
+    });
+  } catch (_) {}
+}
+
 async function llamarLLM(c, cuerpo, op = {}) {
   const base = { ...cuerpo };
   if (/googleapis\.com/i.test(c.LLM_URL)) base.extra_body = { google: { thinking_config: { thinking_budget: 0 } } };
@@ -4203,7 +4214,7 @@ async function llamarLLM(c, cuerpo, op = {}) {
       clearTimeout(reloj);
     }
   };
-  const pedir = async () => {
+  const pedirCrudo = async () => {
     let r = await intento({ ...base, response_format: { type: 'json_object' } });
     if (!r.ok && r.status === 400) r = await intento(base);
     const sinAcceso = (x) => !x.ok && (x.status === 403 || x.status === 401) && /denied|eligible|quota|arrearage|overdue/i.test(x.texto || '');
@@ -4213,6 +4224,16 @@ async function llamarLLM(c, cuerpo, op = {}) {
     }
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${(r.j.error && r.j.error.message) || r.texto.replace(/\s+/g, ' ').slice(0, 160)}`);
     return r.j;
+  };
+  const pedir = async () => {
+    try {
+      const j = await pedirCrudo();
+      await saludIA(c, false);
+      return j;
+    } catch (e) {
+      await saludIA(c, true, e);
+      throw e;
+    }
   };
   if (!op.respaldo) return pedir();
   // Si la primera no contesta a tiempo (o falla), se lanza otra igual y se usa la que llegue primero.
@@ -4249,7 +4270,11 @@ async function razonarConIA(c, env, p, texto, waId) {
   if (!c.ia) return null;
   const hoy = ahora() - (ahora() + EC_OFFSET) % (24 * H);
   const usados = await env.DB.prepare(`SELECT COUNT(*) n FROM mensajes WHERE pedido_id=? AND tipo='ia' AND creado_en>=?`).bind(p.id, hoy).first();
-  if (usados && usados.n >= Number(c.LLM_MAX_DIA)) return null;
+  if (usados && usados.n >= Number(c.LLM_MAX_DIA)) {
+    await problema(env, `ia_limite:${p.id}:${diaEc(ahora())}`, true, { avisar: (t) => alerta(c, env, p, t, true),
+      mensaje: `🤖 La conversación de ${esc(nombreCorto(p.nombre))}${p.num ? ' (#' + p.num + ')' : ''} llegó al límite de ${esc(c.LLM_MAX_DIA)} respuestas de IA de hoy (LLM_MAX_DIA). Hasta mañana no le responde la IA: escríbele tú.` }).catch(() => {});
+    return null;
+  }
   const hist = await env.DB.prepare(`SELECT sentido, tipo, texto FROM mensajes WHERE pedido_id=? AND tipo<>'ia' AND tipo<>'error' AND (wa_id IS NULL OR wa_id<>?) ORDER BY creado_en DESC, id DESC LIMIT ${p.estado === 'CHAT' ? 16 : 8}`).bind(p.id, waId || '').all();
   const previos = (hist.results || []).reverse().filter((m) => m.texto && m.tipo !== 'error').map((m) => ({ role: m.sentido === 'in' ? 'user' : 'assistant', content: String(m.texto).replace(/\n\[[^\]]*\]$/, '').slice(0, 600) }));
   const conPedido = p.estado !== 'CHAT' && !FINALES.has(p.estado);
@@ -5451,6 +5476,10 @@ async function dropiRest(c, env, metodo, ruta, cuerpo) {
     try { j = JSON.parse(txt); } catch (_) {}
     if (!(r.status === 403 && !j)) break;
   }
+  const avisarDropi = (t) => avisarAdmin(c, t);
+  if (r.status === 401 || (r.status === 403 && j)) {
+    await problema(env, 'dropi_token', true, { umbral: 2, avisar: avisarDropi, mensaje: `⛔ <b>Dropi rechaza el token de la tienda</b> (${r.status}). Seguramente venció DROPI_TOKEN: sin él no se crean órdenes ni se leen guías. Genera uno nuevo en Dropi → Integraciones y cárgalo con <code>npx wrangler secret put DROPI_TOKEN</code>.` }).catch(() => {});
+  } else if (r.ok) await problema(env, 'dropi_token', false, { avisar: avisarDropi, resuelto: '✅ El token de Dropi volvió a funcionar.' }).catch(() => {});
   if (!r.ok || !j || typeof j !== 'object' || j.isSuccess === false || j.success === false) {
     const partes = j && typeof j === 'object' ? [j.message || j.mensaje || (typeof j.error === 'string' ? j.error : '') || (typeof j.status === 'string' ? j.status : ''), j.errors ? JSON.stringify(j.errors) : ''].filter(Boolean) : [];
     const msj = partes.join(' ') || String(txt || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || 'sin detalle';
@@ -6260,18 +6289,16 @@ async function dropiLatido(c, env) {
   try {
     const lista = await dropiHerramientas(c, env, true);
     if (!lista.length) throw new Error('Dropi no devolvió sus herramientas');
-    if (caido) {
-      await guardarAjuste(env, 'dropi_caido', '');
-      await avisarAdmin(c, '✅ La conexión del bot con Dropi volvió a funcionar.');
-    }
+    if (caido) await guardarAjuste(env, 'dropi_caido', '');
+    await problema(env, 'dropi_mcp', false, { avisar: (t) => avisarAdmin(c, t), resuelto: '✅ La conexión del bot con Dropi volvió a funcionar.' }).catch(() => {});
     return { ok: true };
   } catch (e) {
     await errorDropi(env, String(e.message).slice(0, 300));
-    if (!caido || ahora() - caido > 24 * H) {
-      await guardarAjuste(env, 'dropi_caido', ahora());
+    if (!caido) await guardarAjuste(env, 'dropi_caido', ahora());
+    {
       const cli = JSON.parse((await ajuste(env, 'dropi_client')) || '{}');
       const enlace = cli.origen && c.CLAVE ? `${cli.origen}/admin/dropi?clave=${encodeURIComponent(c.CLAVE)}` : '/admin/dropi?clave=…';
-      await avisarAdmin(c, `⚠️ Se cayó la conexión del bot con Dropi (${esc(String(e.message).slice(0, 150))}).\nMientras tanto no puede crear órdenes ni seguir guías. Para arreglarlo abre este enlace y entra con tu usuario de Dropi:\n${esc(enlace)}`);
+      await problema(env, 'dropi_mcp', true, { avisar: (t) => avisarAdmin(c, t), mensaje: `⚠️ Se cayó la conexión del bot con Dropi (${esc(String(e.message).slice(0, 150))}).\nMientras tanto no puede crear órdenes ni seguir guías. Para arreglarlo abre este enlace y entra con tu usuario de Dropi:\n${esc(enlace)}` }).catch(() => {});
     }
     return { ok: false };
   }
@@ -6431,6 +6458,8 @@ async function cronHistorial(c, env) {
 
 async function cron(c, env) {
   const t = ahora();
+  await guardarAjuste(env, 'cron_latido', String(t));
+  await problema(env, 'cron', false, { avisar: (x) => avisarAdmin(c, x), resuelto: '✅ El cron volvió a correr.' }).catch(() => {});
   const filas = await env.DB.prepare('SELECT * FROM outbox WHERE enviar_desde<=? ORDER BY enviar_desde LIMIT 40').bind(t).all();
   let hechas = 0, pospuestas = 0;
   for (const o of filas.results || []) {
@@ -6588,6 +6617,8 @@ async function cron(c, env) {
     hechas++;
   }
   await env.DB.prepare('DELETE FROM vistos WHERE creado_en<?').bind(t - 7 * 24 * H).run();
+  // Las marcas de "llegó al límite de IA" son de un solo día: se limpian las de días anteriores
+  await env.DB.prepare(`DELETE FROM ajustes WHERE (clave LIKE 'salud:ia_limite:%' OR clave LIKE 'salud_aviso:ia_limite:%') AND clave NOT LIKE ?`).bind('%:' + diaEc(t)).run();
   const dropi = await seguro(() => dropiRevisarTodo(c, env), c, env, 'seguimiento en Dropi');
   const latido = c.red <= 40 ? await seguro(() => dropiLatido(c, env), c, env, 'chequeo de Dropi') : null;
   try { await guardianNovedades(c, env); } catch (e) { await guardarAjuste(env, 'guardian_error', fmtFecha(t) + ' ' + String(e.message || e).slice(0, 200)); }
