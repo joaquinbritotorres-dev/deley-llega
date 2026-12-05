@@ -2263,6 +2263,10 @@ async function mensajeCliente(m, contactos, c, env) {
       const r = await respuestaReparto(c, env, p, texto);
       if (r !== null) return r;
     }
+    if (p.estado === 'NOVEDAD') {
+      const r = await numeroParaNovedad(c, env, p, texto);
+      if (r !== null) return r;
+    }
     if (p.estado === 'EN_REPARTO' && que === 'SI') return accionCliente('REPARTO_SI', c, env, p);
     if (p.estado === 'EN_REPARTO' && que === 'NO') return accionCliente('REPARTO_NO', c, env, p);
     if (p.estado === 'NOVEDAD' && que === 'SI') return accionCliente('NOVEDAD_SI', c, env, p);
@@ -3719,6 +3723,21 @@ async function respuestaReparto(c, env, p, texto) {
   await avisarCambioDropi(c, env, p, x, `🚚 Hoy no puede recibir{guia}. Pásalo antes de que salga el motorizado{orden}:`);
   await contar(env, 'no_estoy', p.id, 1, p.id);
   return waTexto(c, env, p, RESPUESTAS.reparto_listo(p.primer_nombre, que));
+}
+
+// Novedad "no contesta": si en su mensaje viene otro celular, queda la solución lista para Dropi con ese número
+async function numeroParaNovedad(c, env, p, texto) {
+  const nov = await env.DB.prepare(`SELECT tipo FROM novedades WHERE pedido_id=? AND estado='abierta' ORDER BY inicio DESC LIMIT 1`).bind(p.id).first().catch(() => null);
+  if (!nov || !['no_contesta', 'ausente', 'otro'].includes(nov.tipo)) return null;
+  const crudo = (String(texto).match(/(\+?593|0)?[\s-]*9[\d\s-]{8,12}/) || [''])[0];
+  const tel = telefonoEc(crudo);
+  if (!tel || tel.wa === p.telefono) return null;
+  const quien = /herman|mam|mami|pap|espos|marido|hij|vecin|amig|prim|ti[oa]\b|suegr/i.test(texto) ? (String(texto).match(/\b(mi )?(herman[oa]|mam[aá]|mami|pap[aá]|espos[oa]|marido|hij[oa]|vecin[oa]|amig[oa]|prim[oa]|t[ií][oa]|suegr[oa])\b/i) || [''])[0].replace(/^mi /i, '') : '';
+  const previa = sinProductos(await propuestaGuardada(env, p)) || {};
+  const x = { ...previa, telefono: tel.local, otro: `Volver a intentar; llamar al ${tel.local}${quien ? ' (' + quien + ')' : ''}` };
+  await avisarCambioDropi(c, env, p, x, `📱 Respondió a la novedad con otro número{guia}. Soluciónala en Dropi{orden}:`);
+  await urgente(c, env, p, 'respondió a la novedad con otro número: soluciónala en Dropi');
+  return waTexto(c, env, p, `¡Gracias, ${p.primer_nombre}! Le pasamos el ${tel.local} a la transportadora para que vuelvan a intentar la entrega. Te aviso por aquí 💖`);
 }
 
 async function pedirReintento(c, env, p) {
@@ -5931,7 +5950,7 @@ async function dropiDespachar(c, env, p, forzado) {
     else await terminar();
   };
   try {
-    if (!forzado) {
+    if (!forzado && p.abono !== 'PAGADO') {
       const huella = await dropiHuella(c, env, p.telefono);
       if (huella.error) await linea(c, env, p, `🧾 No pude consultar la huella del comprador: ${esc(huella.error)}`);
       else if (huella.sinDatos) await linea(c, env, p, `🧾 Huella del comprador: sin registro en Dropi.`);
@@ -6437,7 +6456,8 @@ async function resumenManana(c, env) {
   const china = new Date(ahora() + 8 * H);
   const hora = Number((await ajuste(env, 'resumen_hora')) || 8);
   const dia = china.toISOString().slice(0, 10);
-  if (china.getUTCHours() < hora || (await ajuste(env, 'resumen_dia')) === dia) return;
+  const h = china.getUTCHours();
+  if (h < hora || h >= hora + 3 || (await ajuste(env, 'resumen_dia')) === dia) return;
   await guardarAjuste(env, 'resumen_dia', dia);
   const lista = await abiertas(env);
   for (const n of lista) { const p = await pedidoPorId(env, n.pedido_id); n.num = p && p.num; }

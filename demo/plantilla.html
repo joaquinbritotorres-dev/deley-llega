@@ -1,0 +1,153 @@
+<title>De Ley Llega en vivo</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Una pantalla: arriba la escena y el reloj de Ecuador; el WhatsApp de la clienta y el Telegram del dueño, lado a lado en escritorio y uno sobre otro en el celular */
+:root {
+  --fondo: #f4f6f5; --papel: #ffffff; --tinta: #17201c; --suave: #5d6b65; --linea: #dfe5e2;
+  --clienta: #d9efe3; --bot: #ffffff; --tg: #eef2f7; --acento: #1d6b52; --aviso: #a3471f; --chip: #e8efec;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --texto: "Inter", system-ui, -apple-system, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --fondo: #111614; --papel: #1a211e; --tinta: #e7eeea; --suave: #9aa9a2; --linea: #2b3531;
+  --clienta: #1f4a39; --bot: #222b27; --tg: #1c2430; --acento: #5fc39d; --aviso: #f0915e; --chip: #26302c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --fondo: #111614; --papel: #1a211e; --tinta: #e7eeea; --suave: #9aa9a2; --linea: #2b3531;
+  --clienta: #1f4a39; --bot: #222b27; --tg: #1c2430; --acento: #5fc39d; --aviso: #f0915e; --chip: #26302c; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { margin: 0; background: var(--fondo); color: var(--tinta); font: 14px/1.45 var(--texto); }
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 12px; gap: 10px; max-width: 1100px; margin: 0 auto; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+h1 { font: 700 18px/1.1 var(--display); margin: 0; letter-spacing: -.01em }
+.escena { font: 500 15px var(--display); color: var(--acento) }
+.reloj { font: 500 12px var(--mono); color: var(--suave); font-variant-numeric: tabular-nums }
+.escenario { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+@media (max-width: 760px) { .escenario { grid-template-columns: 1fr; grid-template-rows: 1.2fr 1fr } }
+.pantalla { min-height: 0; display: grid; grid-template-rows: auto 1fr; background: var(--papel); border: 1px solid var(--linea); border-radius: 14px; overflow: hidden }
+.barra { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--linea); font-size: 12px; color: var(--suave) }
+.barra b { color: var(--tinta); font: 600 13px var(--texto) }
+.lista { min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; scroll-behavior: smooth }
+.msg { max-width: 86%; padding: 7px 10px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; animation: entra .25s ease-out }
+.msg.bot { align-self: flex-start; background: var(--bot); border: 1px solid var(--linea); border-top-left-radius: 4px }
+.msg.clienta { align-self: flex-end; background: var(--clienta); border-top-right-radius: 4px }
+.msg .meta { display: block; margin-top: 2px; font: 500 10px var(--mono); color: var(--suave); text-align: right }
+.msg .etiqueta { display: inline-block; font: 600 10px var(--texto); letter-spacing: .06em; text-transform: uppercase; color: var(--suave); margin-bottom: 3px }
+.botones { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px }
+.botones span { font-size: 12px; padding: 4px 8px; border-radius: 999px; background: var(--chip); color: var(--acento); font-weight: 600 }
+.video { display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 100%; width: 220px; border-radius: 8px; background: var(--chip); color: var(--acento); font: 600 12px var(--texto); margin-bottom: 4px }
+.tg { align-self: stretch; max-width: 100%; background: var(--tg); border-radius: 10px; padding: 7px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; animation: entra .25s ease-out }
+.tg code { font: 500 12px var(--mono) }
+.tg.sistema { align-self: center; background: transparent; border: 1px dashed var(--linea); color: var(--acento); font-weight: 600; font-size: 12px }
+.tg .botones span { color: var(--tinta) }
+.titulo { align-self: center; font: 600 11px var(--texto); letter-spacing: .08em; text-transform: uppercase; color: var(--suave); padding: 6px 0 2px }
+.panel { position: fixed; inset: 0; z-index: 5; background: var(--fondo); display: grid; grid-template-rows: auto 1fr; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); gap: 8px }
+.panel iframe { width: 100%; height: 100%; border: 1px solid var(--linea); border-radius: 14px; background: #fff }
+.panel header button { margin-left: auto }
+footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+button { font: 600 13px var(--texto); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--linea); background: var(--papel); color: var(--tinta); cursor: pointer }
+button.principal { background: var(--acento); color: var(--papel); border-color: var(--acento) }
+button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px }
+.progreso { flex: 1; min-width: 120px; height: 4px; background: var(--linea); border-radius: 2px; overflow: hidden }
+.progreso i { display: block; height: 100%; width: 0; background: var(--acento); transition: width .3s linear }
+.nota { font-size: 11px; color: var(--suave); width: 100% }
+@keyframes entra { from { transform: translateY(6px); opacity: .4 } to { transform: none; opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .msg, .tg { animation: none } .lista { scroll-behavior: auto } .progreso i { transition: none } }
+</style>
+
+<div class="app">
+  <header>
+    <h1>De Ley Llega</h1>
+    <span class="escena" id="escena">1. Entra el pedido</span>
+    <span class="reloj" id="reloj">lun 7 dic · 09:40 en Ecuador</span>
+  </header>
+  <main class="escenario">
+    <section class="pantalla" aria-label="WhatsApp de la clienta">
+      <div class="barra"><b>Carmen (clienta inventada)</b><span>WhatsApp</span></div>
+      <div class="lista" id="wa"></div>
+    </section>
+    <section class="pantalla" aria-label="Telegram del dueño">
+      <div class="barra"><b>Tu Telegram · #501</b><span>en China es de noche</span></div>
+      <div class="lista" id="tg"></div>
+    </section>
+  </main>
+  <footer>
+    <button class="principal" id="play" type="button">Pausar</button>
+    <button id="otra" type="button">Reiniciar</button>
+    <button id="vel" type="button">Velocidad 1x</button>
+    <div class="progreso" aria-hidden="true"><i id="barra"></i></div>
+    <p class="nota">Es el código real del bot corriendo sin red: Dropi, WhatsApp, Telegram, la IA y Meta son simulados y la clienta es inventada.</p>
+  </footer>
+</div>
+<div class="panel" id="panel" hidden>
+  <header><h1>Panel de impacto</h1><button type="button" id="cerrar">Volver a la conversación</button></header>
+  <iframe id="marco" title="Panel de impacto de la demo" sandbox></iframe>
+</div>
+
+<script>
+const DATOS = /*GUION*/null;
+const g = (DATOS && DATOS.guion) || [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Telegram trae HTML: se deja solo negrita, cursiva y código
+const limpio = (s) => esc(s).replace(/&lt;(\/?)(b|i|code)&gt;/g, '<$1$2>').replace(/&lt;a [^&]*&gt;([^&]*)&lt;\/a&gt;/g, '$1');
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const hora = (t) => { const d = new Date(t - 5 * 3600e3); return `${DIAS[d.getUTCDay()]} ${d.getUTCDate()} dic · ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} en Ecuador`; };
+const corta = (t) => { const d = new Date(t - 5 * 3600e3); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+
+// Lo que va en el Telegram de la demo: lo que decide o te pide el bot, sin los ecos de cada mensaje
+const RUIDO = /^(<i>okaa: |👤 |🧾 Dropi: |ℹ️ |☀️ |📦 La orden|👀 |⚠️ <b>#)/;
+const pasos = g.filter((x, k) => {
+  if (x.canal !== 'tg') return true;
+  if (RUIDO.test(x.texto)) return false;
+  // la demo avisa el estado y además lo lee de Dropi: no repetir la misma línea dentro de la misma hora
+  const antes = g.slice(0, k).reverse().find((y) => y.canal === 'tg' && y.texto.slice(0, 14) === x.texto.slice(0, 14));
+  return !(antes && x.t - antes.t < 3600e3);
+});
+pasos.push({ canal: 'panel', t: (g[g.length - 1] || {}).t });
+
+function burbuja(x) {
+  if (x.canal === 'escena') { $('escena').textContent = x.texto; const d = document.createElement('div'); d.className = 'titulo'; d.textContent = x.texto; $('wa').append(d.cloneNode(true)); $('tg').append(d); return; }
+  if (x.canal === 'wa') {
+    const d = document.createElement('div');
+    d.className = 'msg ' + (x.de === 'clienta' ? 'clienta' : 'bot');
+    const cab = x.tipo === 'plantilla' || (x.botones && x.de === 'bot' && /^Hola/.test(x.texto || '')) ? '<span class="etiqueta">Plantilla aprobada</span>\n' : '';
+    const vid = x.tipo === 'video' ? '<div class="video">Video del producto</div>' : '';
+    const bot = x.botones && x.botones.length ? `<div class="botones">${x.botones.map((b) => `<span>${esc(b)}</span>`).join('')}</div>` : '';
+    d.innerHTML = cab + vid + esc(x.texto) + bot + `<span class="meta">${corta(x.t)}</span>`;
+    $('wa').append(d);
+    return;
+  }
+  const d = document.createElement('div');
+  if (x.canal === 'dropi' || x.canal === 'meta') { d.className = 'tg sistema'; d.textContent = (x.canal === 'dropi' ? 'Dropi · ' : 'Meta · ') + x.texto; }
+  else { d.className = 'tg'; d.innerHTML = limpio(x.texto) + (x.botones && x.botones.length ? `<div class="botones">${x.botones.slice(0, 2).map((b) => `<span>${esc(b)}</span>`).join('')}</div>` : ''); }
+  $('tg').append(d);
+}
+
+let i = 0, timer = null, jugando = true, velocidad = 1;
+const ritmo = (x) => (x.canal === 'escena' ? 1500 : x.canal === 'wa' ? 1000 : 700) / velocidad;
+function bajar() { for (const id of ['wa', 'tg']) { const l = $(id); l.scrollTop = l.scrollHeight; } }
+function paso() {
+  if (i >= pasos.length) return;
+  const x = pasos[i++];
+  if (x.canal === 'panel') { $('marco').srcdoc = (DATOS && DATOS.panel) || ''; $('panel').hidden = false; jugando = false; $('play').textContent = 'Reproducir'; }
+  else { burbuja(x); if (x.t) $('reloj').textContent = hora(x.t); bajar(); }
+  $('barra').style.width = Math.round((i / pasos.length) * 100) + '%';
+  if (jugando && i < pasos.length) timer = setTimeout(paso, ritmo(x));
+}
+function reiniciar() { clearTimeout(timer); i = 0; $('wa').innerHTML = ''; $('tg').innerHTML = ''; $('panel').hidden = true; jugando = true; $('play').textContent = 'Pausar'; paso(); }
+$('play').addEventListener('click', () => {
+  if (i >= pasos.length) return reiniciar();
+  jugando = !jugando; $('play').textContent = jugando ? 'Pausar' : 'Reproducir';
+  clearTimeout(timer); if (jugando) paso();
+});
+$('otra').addEventListener('click', reiniciar);
+$('vel').addEventListener('click', () => { velocidad = velocidad === 1 ? 2 : velocidad === 2 ? 0.5 : 1; $('vel').textContent = `Velocidad ${velocidad}x`; });
+$('cerrar').addEventListener('click', () => { $('panel').hidden = true; });
+// La primera escena ya se ve al abrir; después sigue sola
+while (i < pasos.length && i < 4) { const x = pasos[i++]; burbuja(x); if (x.t) $('reloj').textContent = hora(x.t); }
+bajar();
+timer = setTimeout(paso, 1200);
+</script>

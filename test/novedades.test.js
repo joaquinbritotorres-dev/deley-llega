@@ -200,6 +200,8 @@ test('resumen de la mañana a las 8:00 de China, una vez al día, con las noveda
   await estado({ id: 'n6', estado: 'NOVEDAD', motivo: 'RECHAZA EL PEDIDO' });
   reloj = Date.parse('2026-12-07T23:30:00Z'); await cron(); // 7:30 en China
   assert.ok(!tgTextos().some((t) => /Buenos días/.test(t)));
+  reloj = Date.parse('2026-12-07T12:00:00Z'); await cron(); // 20:00 en China: fuera de la ventana de 8 a 11
+  assert.ok(!tgTextos().some((t) => /Buenos días/.test(t)));
   reloj = Date.parse('2026-12-08T00:05:00Z'); await cron(); // 8:05 en China
   const r = tgTextos().filter((t) => /Buenos días/.test(t));
   assert.equal(r.length, 1);
@@ -207,4 +209,18 @@ test('resumen de la mañana a las 8:00 de China, una vez al día, con las noveda
   assert.match(r[0], /#501 rechaza — venció hace/);
   reloj = Date.parse('2026-12-08T03:00:00Z'); await cron();
   assert.equal(tgTextos().filter((t) => /Buenos días/.test(t)).length, 1, 'una vez al día');
+});
+
+test('novedad "no contesta": si manda otro número (con jerga), queda la solución lista sin depender de la IA', async () => {
+  await despachado('n7');
+  await estado({ id: 'n7', estado: 'NOVEDAD', motivo: 'CLIENTE NO CONTESTA' });
+  const tareas = [];
+  const body = { entry: [{ changes: [{ value: { contacts: [], messages: [{ from: TEL, id: 'in' + Math.random(), timestamp: String(reloj / 1000), type: 'text', text: { body: 'ayy perdon tenia el cel sin bateria, llamen a mi hermana 098 765 4321' } }] } }] }] };
+  await worker.fetch(new Request('https://bot.test/webhook/whatsapp', { method: 'POST', body: JSON.stringify(body) }), env, { waitUntil: (p) => tareas.push(p) });
+  await Promise.all(tareas);
+  const sol = tgTextos().find((t) => /Respondió a la novedad con otro número/.test(t));
+  assert.ok(sol);
+  assert.match(sol, /Celular: <code>0987654321<\/code>/);
+  assert.match(sol, /llamar al 0987654321 \(hermana\)/);
+  assert.match(red.wa.at(-1).text.body, /Le pasamos el 0987654321/);
 });
