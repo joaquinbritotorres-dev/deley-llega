@@ -1,0 +1,30 @@
+# Mismo worker que está en producción. keep_vars evita que un deploy borre las variables del dashboard.
+name = "okaa-bot"
+main = "worker.js"
+compatibility_date = "2026-10-08"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+routes = [
+  { pattern = "okaa.store/cepillo*", zone_name = "okaa.store" },
+  { pattern = "www.okaa.store/cepillo*", zone_name = "okaa.store" },
+  { pattern = "okaa.store/gotas*", zone_name = "okaa.store" },
+  { pattern = "www.okaa.store/gotas*", zone_name = "okaa.store" },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "okaa"
+database_id = "2f052bac-dc82-4ba8-9de4-932b389c5be0"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
