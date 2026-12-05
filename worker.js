@@ -1,4 +1,5 @@
 import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc, contar } from './metricas.js';
+import { calcularDescuento, revisarComprobante, PROMPT_COMPROBANTE, comandoAbono } from './abono.js';
 import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
 import { telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
@@ -232,7 +233,12 @@ const RESPUESTAS = {
     `Transfiere a:\n${c.BANCO} · ${c.TIPO_CUENTA}\nCuenta ${c.CUENTA}\n${c.TITULAR} · CI ${c.CEDULA}\n\n` +
     `Y mándanos aquí la foto del comprobante. El adelanto se descuenta: al recibir pagas solo ${resto} 💖`,
   abono_obligatorio_no: (n, abono) =>
-    `Entendemos, ${n} 💖 Pero sin el adelanto de ${abono} no podemos despachar este pedido. Si puedes hacer la transferencia más tarde, mándanos aquí la foto del comprobante y lo enviamos enseguida.`,
+    `Te entiendo, ${n} 💖 Te cuento con sinceridad: por el historial de entregas de tu número, para este pedido necesitamos el abono de ${abono} antes de enviarlo. No es nada personal, el envío lo pagamos nosotros y así nos cuidamos todos. Si puedes hacer la transferencia más tarde, mándanos aquí la foto del comprobante y lo enviamos enseguida.`,
+  abono_oferta: (n, abono, desc, c, resto) =>
+    `${n}, para enviarte tu pedido te proponemos algo: abonas ${abono} por transferencia y te descontamos ${desc} 💖 Al recibir pagas solo ${resto}.\n\n` +
+    `Transfiere a:\n${c.BANCO} · ${c.TIPO_CUENTA}\nCuenta ${c.CUENTA}\n${c.TITULAR} · CI ${c.CEDULA}\n\nY mándanos aquí la foto del comprobante.`,
+  abono_si: (n) =>
+    `¡Genial, ${n}! Te espero con la foto del comprobante aquí mismo 💖`,
   comprobante_en_revision: (n) =>
     `¡Gracias, ${n}! Recibimos tu comprobante 💖 Lo revisamos y, apenas se confirme, despachamos tu pedido. Te avisamos por aquí.`,
   pedir_calle: (n, dir, ciudad) =>
@@ -309,6 +315,7 @@ const DEF = {
   MI_NOMBRE: 'Joaquín',
   LLM_URL: 'https://ws-d7l3p7m9mm1n6tdx.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions',
   LLM_MODELO: 'qwen3.7-plus',
+  LLM_VISION: '', // modelo para leer fotos (comprobantes); vacío = el mismo LLM_MODELO
   LLM_MAX_DIA: '30',
   LLM_RESPALDO: '',
   PRODUCTO_CLAVE: 'cepillo',
@@ -709,7 +716,31 @@ async function productoDelPedido(c, env, p) {
 }
 
 async function usarProducto(c, env, p) {
-  return aplicarProducto(c, await productoDelPedido(c, env, p));
+  const k = aplicarProducto(c, await productoDelPedido(c, env, p));
+  // El descuento por abonar puede ser distinto en cada pedido (abono inteligente)
+  if (c._descBase == null) c._descBase = c.ABONO_DESCUENTO;
+  const d = p && p.id ? await ajuste(env, 'abono_desc:' + p.id) : null;
+  c.ABONO_DESCUENTO = d != null && d !== '' ? String(d) : c._descBase;
+  return k;
+}
+
+// Descuento por abonar calculado con la huella de Dropi y mis números (ver abono.js). Se guarda para el pedido.
+// Si no cargué mi ganancia del producto, queda el descuento fijo de siempre (ABONO_DESCUENTO).
+async function descuentoInteligente(c, env, p, huella) {
+  const g = Number(await ajuste(env, 'ganancia:' + c.productoClave));
+  if (!(g > 0)) return Number(c._descBase ?? c.ABONO_DESCUENTO);
+  const num = async (k, def) => { const v = Number(await ajuste(env, k)); return isFinite(v) && v > 0 ? v : def; };
+  const entrega = huella && !huella.error && !huella.sinDatos && huella.entrega != null ? Number(huella.entrega) / 100 : await num('entrega_base', 0.75);
+  const topeCrudo = await ajuste(env, 'abono_tope');
+  const r = calcularDescuento({
+    entrega, ganancia: g, flete: await num('flete_devolucion', 5.5), abono: Number(c.ABONO_MONTO),
+    entregaConAbono: await num('entrega_con_abono', 0.95), tope: topeCrudo != null && topeCrudo !== '' ? Number(topeCrudo) : Number(c.ABONO_MONTO),
+  });
+  const d = r.descuento || 0;
+  await guardarAjuste(env, 'abono_desc:' + p.id, String(d));
+  c.ABONO_DESCUENTO = String(d);
+  await linea(c, env, p, `🧮 Descuento por abonar: ${dinero(d)} (entrega ${Math.round(entrega * 100)} %${huella && huella.entrega != null ? ' según su huella' : ' estimada'}, me ahorra hasta ${dinero(r.maximo)}).`);
+  return d;
 }
 
 // De qué producto es un pedido que llega de la hoja o de la página.
@@ -881,7 +912,7 @@ function dinero(n) {
 function totalPagar(c, p) {
   const t = monto(p.total);
   if (t == null) return 'el valor de tu pedido';
-  if (p.abono === 'PAGADO' || (p.abono === 'COMPROBANTE' && p.quiere_abono)) return dinero(Math.max(0, t - Number(c.ABONO_MONTO) - Number(c.ABONO_DESCUENTO)));
+  if (p.abono === 'PAGADO') return dinero(Math.max(0, t - Number(c.ABONO_MONTO) - Number(c.ABONO_DESCUENTO)));
   return totalTexto(p.total);
 }
 function totalTexto(v) {
@@ -1745,7 +1776,8 @@ async function avisarPedido(p, tel, c, env) {
     const dir = [p.direccion, p.ciudad].filter(Boolean).join(', ');
     await linea(c, env, p, `💬 Este pedido lo armé con lo que dijo en el chat de WhatsApp. Le mandé el resumen para que lo confirme con un botón.`);
     const decidio = await ajuste(env, 'abono_chat:' + id);
-    const ofrecer = c.abonoActivo && !p.quiere_abono && !decidio;
+    let ofrecer = c.abonoActivo && !p.quiere_abono && !decidio;
+    if (ofrecer && (await ajuste(env, 'ganancia:' + c.productoClave))) ofrecer = (await descuentoInteligente(c, env, p, null)) >= 1;
     const resumen = RESPUESTAS.resumen_chat(p.primer_nombre, p.detalle, dir, totalPagar(c, p)) + (ofrecer ? `\n\n💵 Si quieres, abonas ${dinero(Number(c.ABONO_MONTO))} por transferencia y te descontamos ${dinero(Number(c.ABONO_DESCUENTO))}.` : '');
     await waBotones(c, env, p, resumen, ofrecer ? [...BOTONES_PENDIENTE, ['ABONAR', `Abonar y ahorrar ${dinero(Number(c.ABONO_DESCUENTO)).replace('.00', '')}`]] : BOTONES_PENDIENTE);
     await capiEvento(c, env, p, 'LeadSubmitted');
@@ -2303,7 +2335,34 @@ async function mensajeCliente(m, contactos, c, env) {
       await hoja(c, env, p, { abono: 'COMPROBANTE' });
       const conDescuento = !!p.quiere_abono;
       const obligatorio = !!marcaTiempo(p, 'ABONO_OBLIGATORIO');
-      const listaParaDespachar = conDescuento && p.estado === 'CONFIRMADO' && !p.dropi_id && !obligatorio;
+      const rev = await revisarComprobanteIA(c, env, p, m);
+      if (rev && rev.noEs) {
+        await actualizar(env, p.id, { abono: yaTenia ? 'COMPROBANTE' : (p.quiere_abono ? 'QUIERE' : '') }); p.abono = yaTenia ? 'COMPROBANTE' : (p.quiere_abono ? 'QUIERE' : '');
+        await linea(c, env, p, `🤖 La IA dice que la foto no es un comprobante de transferencia. No la tomé como abono.`);
+        await atencion(c, env, p, true);
+        return pedirTexto(c, env, p, 'imagen');
+      }
+      if (rev && rev.ok) {
+        await actualizar(env, p.id, { abono: 'PAGADO' }); p.abono = 'PAGADO';
+        await renombrar(c, env, p);
+        await contar(env, 'abono', p.id, 1, p.id);
+        await hoja(c, env, p, { abono: 'PAGADO' });
+        await linea(c, env, p, `🤖 La IA revisó el comprobante: ${dinero(rev.monto)}, fecha ${esc(rev.leido.fecha)}, cuenta ${esc(rev.leido.cuenta_destino)}. Cuadra el monto, la fecha y la cuenta, así que lo di por pagado. Igual revisa tu cuenta: si no llegó, toca 🚫 No sirve.`);
+        if (p.estado === 'CONFIRMADO' && !p.dropi_id) {
+          await cancelarProgramados(env, p.id, ['despachar', 'abono_obligatorio']);
+          const rr = await waTexto(c, env, p, RESPUESTAS.comprobante_recibido(n));
+          await despacharYa(c, env, p);
+          return rr;
+        }
+      } else if (rev) {
+        await linea(c, env, p, `🤖 La IA revisó la foto y algo no cuadra: ${esc(rev.problemas.join('; '))}. No la doy por pagada ni bajo el precio: revísala tú.`);
+      }
+      // Sin verificar, una foto nunca baja el precio ni despacha con descuento: espera tu revisión
+      const listaParaDespachar = false;
+      if (!obligatorio && conDescuento && p.estado === 'CONFIRMADO' && !p.dropi_id && p.abono !== 'PAGADO') {
+        await urgente(c, env, p, 'mandó una foto del abono que no pude verificar: revísala y toca 💵 Abono recibido');
+        return waTexto(c, env, p, RESPUESTAS.comprobante_en_revision(n));
+      }
       if (obligatorio && p.estado === 'CONFIRMADO' && !p.dropi_id) {
         await urgente(c, env, p, 'mandó el comprobante del adelanto obligatorio: revisa tu cuenta y toca 💵 Abono recibido para despacharla');
         return waTexto(c, env, p, RESPUESTAS.comprobante_en_revision(n));
@@ -2589,6 +2648,15 @@ async function accionCliente(payload, c, env, p) {
       await atencion(c, env, p, true, 'no hay cobertura a domicilio y no puede retirar en oficina');
       await linea(c, env, p, `🏢 No puede retirar en oficina y en su ciudad no hay entrega a domicilio. Decide tú: llamarla o cancelar.`);
       return waTexto(c, env, p, RESPUESTAS.oficina_no(n));
+    case 'ABONAR_SI':
+      await linea(c, env, p, `💵 Aceptó abonar. Espero el comprobante.`);
+      return waTexto(c, env, p, RESPUESTAS.abono_si(n));
+    case 'NO_ABONO':
+      if (marcaTiempo(p, 'ABONO_OBLIGATORIO') && !p.dropi_id) {
+        await urgente(c, env, p, 'no quiere hacer el adelanto obligatorio');
+        return waTexto(c, env, p, RESPUESTAS.abono_obligatorio_no(n, dinero(Number(c.ABONO_MONTO))));
+      }
+      return sinAbono(c, env, p);
     case 'CANCELAR_SI':
       if (FINALES.has(p.estado)) return;
       if (enCamino(p)) {
@@ -3107,6 +3175,38 @@ async function confirmarPedido(c, env, p) {
 }
 
 // Si la huella de Dropi dice que la mayoría de sus pedidos se devolvieron, no se despacha sin un adelanto.
+// Baja la foto de WhatsApp y le pide a la IA que lea el comprobante. null si no hay IA o algo falla (queda para revisión manual).
+async function revisarComprobanteIA(c, env, p, m) {
+  if (!c.ia || !m || !m.image) return null;
+  try {
+    let url = m.image.link || '', auth = {};
+    if (!url && m.image.id) {
+      const r = await red(c, `${c.WA_API}/${m.image.id}`, { headers: { Authorization: `Bearer ${c.WA_TOKEN}` } });
+      const j = await r.json();
+      url = j.url; auth = { Authorization: `Bearer ${c.WA_TOKEN}` };
+    }
+    if (!url) return null;
+    const img = await red(c, url, { headers: auth });
+    if (!img.ok) return null;
+    const bytes = new Uint8Array(await img.arrayBuffer());
+    if (bytes.length > 4.5e6) return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const tipo = m.image.mime_type || img.headers.get('content-type') || 'image/jpeg';
+    const j = await llamarLLM(c, { model: c.LLM_VISION || c.LLM_MODELO, temperature: 0, max_tokens: 250, messages: [{ role: 'user', content: [
+      { type: 'image_url', image_url: { url: `data:${tipo};base64,${btoa(bin)}` } },
+      { type: 'text', text: PROMPT_COMPROBANTE },
+    ] }] }, { limite: 25000 });
+    const leido = jsonDeTexto(((j.choices || [])[0] || {}).message ? j.choices[0].message.content : '');
+    if (!leido || typeof leido !== 'object') return null;
+    const r = revisarComprobante(leido, { monto: Number(c.ABONO_MONTO), cuenta: c.CUENTA, desde: Number(p.creado_en) || ahora(), hasta: ahora() });
+    await guardarAjuste(env, 'comprobante:' + p.id, JSON.stringify({ leido, ...r, t: ahora() }).slice(0, 1500));
+    return { ...r, leido, noEs: leido.es_comprobante === false };
+  } catch (e) {
+    return null;
+  }
+}
+
 async function exigirAbono(c, env, p) {
   if (!c.dropiAuto || !p.telefono || (p.dropi_id && p.dropi_id !== '') || ['PAGADO', 'COMPROBANTE'].includes(p.abono)) return false;
   if (marcaTiempo(p, 'ABONO_OBLIGATORIO')) { await cancelarProgramados(env, p.id, ['despachar']); return true; }
@@ -3116,9 +3216,10 @@ async function exigirAbono(c, env, p) {
   await actualizar(env, p.id, { quiere_abono: 1, abono: 'QUIERE' });
   p.quiere_abono = 1; p.abono = 'QUIERE';
   await guardarMarca(env, p, 'ABONO_OBLIGATORIO:' + ahora());
-  const a = Number(c.ABONO_MONTO), d = Number(c.ABONO_DESCUENTO), t = monto(p.total);
+  const a = Number(c.ABONO_MONTO), d = await descuentoInteligente(c, env, p, h), t = monto(p.total);
   const resto = t != null ? dinero(Math.max(0, t - a - d)) : 'el resto';
-  await waTexto(c, env, p, RESPUESTAS.abono_obligatorio(p.primer_nombre, dinero(a), c, resto));
+  if (d >= 1) await waBotones(c, env, p, RESPUESTAS.abono_oferta(p.primer_nombre, dinero(a), dinero(d), c, resto), [['ABONAR_SI', 'Sí, abono'], ['NO_ABONO', 'Prefiero pagar al recibir']]);
+  else await waTexto(c, env, p, RESPUESTAS.abono_obligatorio(p.primer_nombre, dinero(a), c, resto));
   await programar(env, p, 'abono_obligatorio', ahora() + 24 * H);
   await hoja(c, env, p, { abono: 'QUIERE', nota: 'Adelanto obligatorio por huella' });
   await linea(c, env, p, `⚠️ Huella del comprador: ${esc(h.tipo || '-')} · ${esc(h.riesgo || '-')} · entrega ${h.entrega}% · devolución ${h.devolucion}%. Le pedí un adelanto de ${dinero(a)}: no la despacho hasta que confirmes el comprobante con 💵 Abono recibido.`, { reply_markup: { inline_keyboard: [[{ text: '🧾 Crear orden igual', callback_data: `despachar:${p.id}` }]] } });
@@ -3696,6 +3797,7 @@ async function tgWebhook(upd, c, env) {
     const enCodigo = [...new Set([c.PRODUCTO_CLAVE, ...Object.keys(PRODUCTOS_MAS)])];
     return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: (await comandoProducto(env, texto, dropi, enCodigo)).slice(0, 4000), parse_mode: 'HTML' });
   }
+  if (cmd === '/abono' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoAbono(env, texto, { monto: Number(c.ABONO_MONTO), productos: Object.keys(c.productos) }), parse_mode: 'HTML' });
   if (cmd === '/metricas' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoMetricas(c, env, texto), parse_mode: 'HTML' });
   if (cmd === '/dropi' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await dropiResumenTexto(c, env), parse_mode: 'HTML' });
   if (cmd === '/cerrar' && esAdmin && m.message_thread_id) {
@@ -3899,6 +4001,7 @@ async function tgAccion(q, c, env, accion, version, p, responder) {
       await actualizar(env, p.id, { abono: 'PAGADO' }); p.abono = 'PAGADO';
       await renombrar(c, env, p);
       await linea(c, env, p, `💵 Abono registrado · ${fmtHora(ahora())}`);
+      await contar(env, 'abono', p.id, 1, p.id);
       await hoja(c, env, p, { abono: 'PAGADO' });
       const t = monto(p.total), a = Number(c.ABONO_MONTO), d = Number(c.ABONO_DESCUENTO);
       const resto = t != null ? dinero(Math.max(0, t - a - d)) : 'el resto';
@@ -5611,7 +5714,7 @@ async function dropiDespachar(c, env, p, forzado) {
   if (!forzado && marcaTiempo(p, 'OFICINA')) return noPude('crear la orden con retiro en oficina', 'Este pedido va con retiro en oficina: créalo tú en Dropi y escribe aquí /orden NÚMERO.');
   if (!p.telefono || !telefonoEc(p.telefono)) return noPude('su celular no es válido', `No creé la orden en Dropi porque su celular («${esc(p.telefono_original || '')}») no es válido. Créala tú en Dropi con el número correcto y escribe aquí /orden NÚMERO para que yo la siga.`);
   if (!(await ajuste(env, 'dropi_tokens'))) return noPude('Dropi no está conectado al bot', 'Dropi no está conectado al bot, así que no creé la orden. Créala tú en Dropi y escribe aquí /orden NÚMERO para que yo la siga.');
-  const total = p.abono === 'PAGADO' || (p.abono === 'COMPROBANTE' && p.quiere_abono) ? Math.max(0, (monto(p.total) || 0) - Number(c.ABONO_MONTO) - Number(c.ABONO_DESCUENTO)) : monto(p.total) || 0;
+  const total = p.abono === 'PAGADO' ? Math.max(0, (monto(p.total) || 0) - Number(c.ABONO_MONTO) - Number(c.ABONO_DESCUENTO)) : monto(p.total) || 0;
   if (!(total > 0)) return noPude('no sé cuánto debe pagar', 'No sé cuánto debe pagar, así que no creé la orden. Créala tú en Dropi y escribe aquí /orden NÚMERO TOTAL.');
   if (!forzado && (await ajuste(env, 'total_raro:' + p.id))) return noPude('el total no coincide con tus precios', 'No creé la orden en Dropi porque el total de este pedido no coincide con tus precios. Revísalo: si está bien, toca 🧾 Crear orden en Dropi; si no, escribe aquí /total VALOR con el correcto.');
   const reclamo = await env.DB.prepare(`UPDATE pedidos SET dropi_id='creando', dropi_check=? WHERE id=? AND (dropi_id IS NULL OR dropi_id='')`).bind(ahora(), p.id).run();
