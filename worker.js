@@ -2,7 +2,7 @@ import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sin
 import { calcularDescuento, revisarComprobante, PROMPT_COMPROBANTE, comandoAbono } from './abono.js';
 import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
-import { telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
+import { direccionDebil, telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
 
 const PLANTILLAS = {
   proveedor: {
@@ -3319,11 +3319,6 @@ async function exigirAbono(c, env, p) {
 }
 
 // La dirección no tiene calle: se la pide antes de crear la orden (sin calle, Laar la manda a oficina o la devuelve).
-function direccionDebil(dir) {
-  const s = String(dir || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (!s.trim()) return true;
-  return !/(\bcalles?\b|\bav\b|\bav\.|avenida|\by\b|\bentre\b|#|\bn[o°º]\.?\s*\d|\bnumero\b|\bmz\b|manzana|\bsl\b|solar|\bvilla\b|\bcdla\b|ciudadela|\bkm\s*\d|\bkm\b|kilometro|\bvia\b|\bpasaje\b|\bpsje\b|\bcoop\b|cooperativa|\burb\b|urbanizacion|\bbloque\b|\btransversal\b|\bpeatonal\b|\b[nseo]\d+[a-z]?\b|\boe?\d+|\d+-\d+)/.test(s);
-}
 async function pedirCalle(c, env, p) {
   if (!p.telefono || marcaTiempo(p, 'PIDE_CALLE')) return false;
   // La IA separa la dirección en partes; si no responde, se usa la revisión de siempre

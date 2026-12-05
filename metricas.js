@@ -1,3 +1,5 @@
+import { analisisRetro } from './retro.js';
+
 // Panel de impacto: cuenta pedidos, entregas, devoluciones, novedades y lo que cuesta el bot.
 // Solo números: nada de nombres, teléfonos ni direcciones sale de aquí.
 
@@ -251,8 +253,13 @@ export async function calcular(env, op = {}) {
   const ahorro = evitadas * p.flete_devolucion;
   const comoSeCalcula = `(${novedades.salvadas} novedades salvadas + ${e.cancelados_a_tiempo} cancelaciones a tiempo + ${dup} duplicados evitados) × $${p.flete_devolucion.toFixed(2).replace('.', ',')} de flete`;
 
+  // "Si el bot nuevo hubiera estado": todos los pedidos cerrados, revisados uno por uno con reglas estrictas
+  let retro = null;
+  try { retro = await analisisRetro(env, real); } catch (_) {}
+
   const sync = await leerAjuste(env, 'hist_sync');
   return {
+    retro,
     rango: { desde, hasta, inicioBot, histDesde, hoy },
     embudo: e,
     novedades,
@@ -436,6 +443,12 @@ export function textoTelegram(m) {
   l.push('');
   l.push(`Costo IA ${usd4(m.costos.ia)} (${m.costos.iaLlamadas} llamadas) · WhatsApp ${usd4(m.costos.whatsapp)}`);
   l.push(`Costo por pedido: ${usd4(m.costos.porPedido)}`);
+  if (m.retro && m.retro.devueltos) {
+    l.push('');
+    l.push(`<b>Si el bot nuevo hubiera estado</b> (pedido por pedido, regla estricta)`);
+    l.push(`${m.retro.salvables} de ${m.retro.devueltos} devoluciones se salvaban → entrega ${pct(m.retro.tasaReal)} → <b>${pct(m.retro.tasaConBot)}</b>`);
+    for (const f of m.retro.filas) l.push(`#${f.num}: ${f.salvable ? 'sí' : 'no'} — ${f.motivo}`);
+  }
   const yaArriba = new Set(['cancelacion_a_tiempo', 'novedad_salvada']);
   const extra = Object.entries(m.contadores).filter(([k, n]) => n > 0 && !yaArriba.has(k)).map(([k, n]) => `${CONTADORES[k] || k}: ${n}`);
   if (extra.length) { l.push(''); l.push(extra.join('\n')); }
@@ -491,6 +504,7 @@ form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:14px;font-si
 input{font:inherit;padding:6px 8px;border:1px solid var(--linea);border-radius:6px;color:var(--texto);background:var(--fondo)}
 button{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(--texto);color:var(--fondo)}
 .nota{color:var(--suave);font-size:12px;margin-top:20px}
+.retro .fila span{font-size:14px}.retro b.si{color:var(--marca)}.retro b.no{color:var(--suave)}
 @media (max-width:420px){.tarjeta .n{font-size:26px}.embudo .fila{grid-template-columns:96px 1fr 40px}}
 </style></head><body><main>
 <h1>Panel de impacto</h1>
@@ -508,6 +522,12 @@ button{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(-
 ${compHtml}
 <div class="leyenda"><i></i> promedio de contraentrega sin confirmar (${pct(ref.min)} a ${pct(ref.max)})</div>
 ${m.antes.cerradas ? fila('Antes del bot (Dropi)', `${pct(m.antes.tasaEntrega)} · ${m.antes.entregado} de ${m.antes.cerradas}`) : ''}
+
+${m.retro && m.retro.devueltos ? `<h2>Si el bot nuevo hubiera estado</h2>
+<div class="grande"><div class="tarjeta"><div class="n">${pct(m.retro.tasaReal)}</div><div class="k">entrega real (${m.retro.entregados} de ${m.retro.entregados + m.retro.devueltos})</div></div>
+<div class="tarjeta marca"><div class="n">${pct(m.retro.tasaConBot)}</div><div class="k">con el bot nuevo: ${m.retro.salvables} de ${m.retro.devueltos} devoluciones se salvaban</div></div></div>
+<div class="retro">${m.retro.filas.map((f) => `<div class="fila"><span><b>#${f.num}</b> ${esc(f.motivo)}</span><b class="${f.salvable ? 'si' : 'no'}">${f.salvable ? 'Sí' : 'No'}</b></div>`).join('')}</div>
+<p class="nota">Revisé cada pedido devuelto con sus mensajes y estados guardados. Solo cuenta como salvable si hay evidencia: dio otro día u otra dirección al menos 4 h antes de la devolución, era un pedido repetido despachado dos veces, o la novedad fue por dirección y la dirección no tenía calle. Si dijo que no lo quería, no tenía la plata, le llegó otro producto o nunca respondió, no cuenta.</p>` : ''}
 
 <h2>Semana contra semana</h2>
 <table><thead><tr><th>Semana</th><th>Pedidos</th><th>Entreg.</th><th>Devuel.</th><th>Entrega</th></tr></thead><tbody>${semanas}</tbody></table>

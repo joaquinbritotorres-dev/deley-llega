@@ -101,3 +101,10 @@ export function sinCobertura(texto) {
   const s = sinTildes(typeof texto === 'string' ? texto : JSON.stringify(texto || ''));
   return /(sin|no (hay|tiene|cuenta con)|not? (available|coverage)|without) ?(cobertura|coverage|transportadora disponible|transportadoras disponibles|carriers? available)|no hay transportadoras?|fuera de cobertura|no covered|not covered/.test(s);
 }
+
+// La dirección no tiene calle ni numeración (sin calle, la transportadora la manda a oficina o la devuelve).
+export function direccionDebil(dir) {
+  const s = String(dir || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!s.trim()) return true;
+  return !/(\bcalles?\b|\bav\b|\bav\.|avenida|\by\b|\bentre\b|#|\bn[o°º]\.?\s*\d|\bnumero\b|\bmz\b|manzana|\bsl\b|solar|\bvilla\b|\bcdla\b|ciudadela|\bkm\s*\d|\bkm\b|kilometro|\bvia\b|\bpasaje\b|\bpsje\b|\bcoop\b|cooperativa|\burb\b|urbanizacion|\bbloque\b|\btransversal\b|\bpeatonal\b|\b[nseo]\d+[a-z]?\b|\boe?\d+|\d+-\d+)/.test(s);
+}
