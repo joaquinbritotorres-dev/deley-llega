@@ -29,6 +29,7 @@ export const CONTADORES = {
   novedad_salvada: 'Novedades salvadas',
   reenvio: 'Devueltos reenviados',
   reclamo_proveedor: 'Reclamos al proveedor',
+  meta_entregado: 'Entregas avisadas a Meta',
 };
 
 const tablasListas = new WeakSet();

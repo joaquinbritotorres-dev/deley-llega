@@ -411,6 +411,9 @@ async function gotasEvento(req, env, ctx) {
     if (ev === 'Purchase') Object.assign(evento.custom_data, { content_type: 'product', content_ids: [prod].concat(Array.isArray(d.extras) ? d.extras.map(String).slice(0, 3) : []), num_items: Number(d.num) || 1 });
     const cuerpo = { data: [evento], access_token: token };
     if (d.test) cuerpo.test_event_code = String(d.test).slice(0, 40);
+    if (ev === 'Purchase' && tel && (d.fbp || d.fbc)) {
+      try { await env.DB.prepare('INSERT OR REPLACE INTO ajustes (clave, valor) VALUES (?, ?)').bind('fbweb:' + tel, JSON.stringify({ fbp: d.fbp || '', fbc: d.fbc || '', prod, t: Date.now() })).run(); } catch (_) {}
+    }
     const mandar = async () => {
       const r = await fetch(`https://graph.facebook.com/v22.0/${pixel}/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
       const t = await r.text();
@@ -1602,6 +1605,56 @@ async function capiConfig(c, env) {
   for (const f of r.results || []) m[f.clave] = f.valor;
   return { token: String(env.META_CAPI_TOKEN || '').trim(), dataset: m.capi_dataset || '', pagina: m.capi_pagina || '', waba: c.ycWaba || m.ycloud_waba || '' };
 }
+// Evento "Entregado" para la API de conversiones: le enseña a Meta qué anuncios traen gente que SÍ recibe.
+// Una vez por pedido (event_id fijo). Si llegó por un anuncio de WhatsApp va con su ctwa_clid (como el Purchase);
+// si no, al píxel de la web con su teléfono y nombre cifrados (y fbp/fbc si compró en la página).
+// El Purchase de la web y de WhatsApp no cambia.
+const EVENTO_ENTREGADO = 'Entregado';
+async function capiEntregado(c, env, p) {
+  try {
+    const clave = `capi:${EVENTO_ENTREGADO}:${p.id}`;
+    if (await ajuste(env, clave)) return;
+    const valor = monto(p.total) || 0;
+    const tel9 = soloNum(p.telefono).slice(-9);
+    const eventId = 'entregado-' + p.id;
+    const ct = tel9 ? JSON.parse((await ajuste(env, 'ctwa:' + tel9)) || 'null') : null;
+    let r, via;
+    if (ct && ct.clid && ahora() - Number(ct.t || 0) < 60 * 24 * H) {
+      const cfg = await capiConfig(c, env);
+      if (!cfg.token || !cfg.dataset) return;
+      const ev = capiArmar(cfg, EVENTO_ENTREGADO, ct.clid, valor);
+      ev.event_id = eventId;
+      ev.custom_data = { currency: 'USD', value: valor, content_ids: [c.productoClave], content_type: 'product' };
+      r = await capiMandar(c, cfg, ev);
+      via = 'anuncio de WhatsApp';
+    } else {
+      const token = String(env.META_PIXEL_TOKEN || env.META_CAPI_TOKEN || '').trim();
+      const pixel = String(env.PIXEL_WEB_ID || '1111165481750570');
+      if (!token || !tel9) return;
+      const web = JSON.parse((await ajuste(env, 'fbweb:' + tel9)) || 'null');
+      const solo = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/gi, '');
+      const partes = String(p.nombre || '').trim().split(/\s+/);
+      const ud = { ph: [await sha('593' + tel9)], external_id: [await sha('593' + tel9)], country: [await sha('ec')] };
+      if (partes[0]) ud.fn = [await sha(solo(partes[0]))];
+      if (partes.length > 1) ud.ln = [await sha(solo(partes[partes.length - 1]))];
+      if (p.ciudad) ud.ct = [await sha(solo(p.ciudad))];
+      if (web && web.fbp) ud.fbp = web.fbp;
+      if (web && web.fbc) ud.fbc = web.fbc;
+      const ev = { event_name: EVENTO_ENTREGADO, event_time: Math.floor(ahora() / 1000), event_id: eventId, action_source: 'system_generated', user_data: ud,
+        custom_data: { currency: 'USD', value: valor, content_ids: [c.productoClave], content_type: 'product' } };
+      const res = await red(c, `${c.WA_API}/${pixel}/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: [ev], access_token: token }) });
+      const j = await res.json().catch(() => ({}));
+      r = { ok: res.ok && !!j.events_received, j };
+      via = 'píxel de la web';
+    }
+    if (r.ok) {
+      await guardarAjuste(env, clave, String(ahora()));
+      await contar(env, 'meta_entregado', p.id, 1, p.id);
+      await linea(c, env, p, `📈 Le avisé a Meta que se entregó (${dinero(valor)}, por el ${via}).`);
+    } else await linea(c, env, p, `📈 Meta no aceptó el evento Entregado: ${esc(JSON.stringify((r.j && r.j.error) || r.j).slice(0, 200))}`);
+  } catch (_) {}
+}
+
 async function capiMandar(c, cfg, ev, prueba) {
   const cuerpo = { data: [ev], access_token: cfg.token };
   if (prueba) cuerpo.test_event_code = String(prueba);
@@ -4639,6 +4692,7 @@ async function cambioEstado(d, c, env) {
       await cancelarProgramados(env, p.id, ['aviso']);
       await ponerEstado(c, env, p, 'ENTREGADO', { atencion: 0 });
       await linea(c, env, p, `✅ Entregado · ${fmtFecha(ahora())}`);
+      await capiEntregado(c, env, p);
       if (c.avisoEntregado && !yaAvisado(p, 'ENTREGADO')) await avisoEnvio(c, env, p, 'entregado', [n, productoDe(p.detalle) || p.detalle]);
       await cerrarTopico(c, env, p);
       break;
