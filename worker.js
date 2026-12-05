@@ -139,6 +139,14 @@ const RESPUESTAS = {
   reparto_si: (n) => `¡Perfecto, ${n}! Nos vemos hoy 💖`,
   reparto_no: (n) =>
     `No te preocupes, ${n}. Cuéntanos quién puede recibirlo hoy o qué día te viene mejor, y lo coordinamos.`,
+  reparto_opciones: (n) =>
+    `No te preocupes, ${n} 😊 ¿Qué hacemos?`,
+  reparto_otra: (n) =>
+    `Perfecto, ${n}. Escríbeme el nombre y el celular de quien lo va a recibir.`,
+  reparto_dia: (n) =>
+    `Perfecto, ${n}. ¿Qué día te viene mejor?`,
+  reparto_listo: (n, que) =>
+    `¡Listo, ${n}! Le pasamos a la transportadora: ${que}. Te aviso por aquí cualquier cosa 💖`,
   novedad_si: (n, total) =>
     `Gracias, ${n}. Pedimos que vuelvan a intentar la entrega y te aviso por aquí cuando quede registrado.\n` +
     `Ten listos ${total} en efectivo y pendiente del teléfono 💖`,
@@ -2152,6 +2160,10 @@ async function mensajeCliente(m, contactos, c, env) {
       if (!x) return waBotones(c, env, p, RESPUESTAS.aclarar(n), BOTONES_ACLARAR);
       if (!x.otro && !x.sin_precio) return accionCliente('CAMBIO_NO', c, env, p);
     }
+    if (enCamino(p) && marcaTiempo(p, 'REP_PIDE') && ahora() - marcaTiempo(p, 'REP_PIDE') < 12 * H) {
+      const r = await respuestaReparto(c, env, p, texto);
+      if (r !== null) return r;
+    }
     if (p.estado === 'EN_REPARTO' && que === 'SI') return accionCliente('REPARTO_SI', c, env, p);
     if (p.estado === 'EN_REPARTO' && que === 'NO') return accionCliente('REPARTO_NO', c, env, p);
     if (p.estado === 'NOVEDAD' && que === 'SI') return accionCliente('NOVEDAD_SI', c, env, p);
@@ -2601,16 +2613,30 @@ async function accionCliente(payload, c, env, p) {
         return waTexto(c, env, p, RESPUESTAS.gracias(n));
       }
       await linea(c, env, p, `🏠 Dice que sí estará en casa.`);
+      await contar(env, 'si_estoy', p.id, 1, p.id + ':' + diaEc(ahora()));
       return waTexto(c, env, p, RESPUESTAS.reparto_si(n));
     case 'REPARTO_NO':
       if (!enCamino(p)) {
         await linea(c, env, p, `ℹ️ Tocó «Hoy no puedo» de un aviso anterior; el pedido está ${esc(p.estado.toLowerCase())}.`);
         return waTexto(c, env, p, RESPUESTAS.gracias(n));
       }
-      await linea(c, env, p, `🚫 Hoy no puede recibir. Coordina con ella y con la transportadora.`);
+      await linea(c, env, p, `🚫 Hoy no puede recibir. Le ofrecí: otra persona, otro día o retirar en oficina.`);
       await hoja(c, env, p, { nota: 'Hoy no puede recibir' });
       await urgente(c, env, p, 'hoy no puede recibir el paquete');
-      return waTexto(c, env, p, RESPUESTAS.reparto_no(n));
+      return waBotones(c, env, p, RESPUESTAS.reparto_opciones(n), [['REP_OTRA', 'Recibe otra persona'], ['REP_DIA', 'Otro día'], ['REP_OFICINA', 'Lo retiro en oficina']]);
+    case 'REP_OTRA':
+    case 'REP_DIA':
+      if (!enCamino(p)) return waTexto(c, env, p, RESPUESTAS.gracias(n));
+      await guardarMarca(env, p, 'REP_PIDE:' + ahora());
+      await guardarAjuste(env, 'rep_pide:' + p.id, String(payload).toUpperCase() === 'REP_OTRA' ? 'otra' : 'dia');
+      return waTexto(c, env, p, String(payload).toUpperCase() === 'REP_OTRA' ? RESPUESTAS.reparto_otra(n) : RESPUESTAS.reparto_dia(n));
+    case 'REP_OFICINA': {
+      if (!enCamino(p)) return waTexto(c, env, p, RESPUESTAS.gracias(n));
+      const previa = sinProductos(await propuestaGuardada(env, p)) || {};
+      await avisarCambioDropi(c, env, p, { ...previa, otro: 'Cliente retira en oficina' }, `🏢 Hoy no puede recibir y prefiere retirar en la oficina{guia}. Pásalo antes de que salga el motorizado{orden}:`);
+      await contar(env, 'no_estoy', p.id, 1, p.id);
+      return waTexto(c, env, p, RESPUESTAS.nov_retira(n));
+    }
     case 'NOV_RETIRA':
     case 'NOV_DOMICILIO':
     case 'NOV_OTRO_DIA': {
@@ -3391,6 +3417,38 @@ async function reprogramarEnCamino(c, env, p, ia, texto) {
   return waTexto(c, env, p, partes.join('\n'));
 }
 
+// Día de entrega: respondió quién recibe (nombre y celular) o qué día le viene mejor. Deja la solución lista para Dropi.
+async function respuestaReparto(c, env, p, texto) {
+  const pide = await ajuste(env, 'rep_pide:' + p.id);
+  const t = String(texto || '').trim();
+  if (!pide || t.length < 3) return null;
+  const previa = sinProductos(await propuestaGuardada(env, p)) || {};
+  let x, que;
+  if (pide === 'otra') {
+    const tel = telefonoEc((t.match(/(\+?593|0)?\s*9[\d\s-]{8,12}/) || [''])[0]);
+    const nombre = t.replace(/(\+?593|0)?\s*9[\d\s-]{8,12}/, '').replace(/[,.;:-]+/g, ' ').replace(/\b(se llama|es|mi|celular|cel|numero|número|telefono|teléfono|y su|su)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (!tel) {
+      if (nombre) await guardarAjuste(env, 'rep_nombre:' + p.id, nombre.slice(0, 60));
+      if (marcaTiempo(p, 'REP_PIDE_TEL')) return null;
+      await guardarMarca(env, p, 'REP_PIDE_TEL:' + ahora());
+      return waTexto(c, env, p, `Gracias, ${p.primer_nombre}. ¿Me pasas también el celular de esa persona? Así el mensajero la llama.`);
+    }
+    const quien = nombre || (await ajuste(env, 'rep_nombre:' + p.id)) || 'otra persona';
+    x = { ...previa, telefono: tel.local, otro: `Recibe ${quien} (${tel.local})` };
+    que = `lo recibe ${quien}, al ${tel.local}`;
+  } else {
+    x = { ...previa, otro: sumarNota(previa, `Entrega: ${t.slice(0, 120)}`, 'Entrega:') };
+    que = `te lo llevan ${t.slice(0, 80)}`;
+  }
+  await quitarMarca(env, p, 'REP_PIDE');
+  await quitarMarca(env, p, 'REP_PIDE_TEL');
+  await env.DB.prepare('DELETE FROM ajustes WHERE clave=?').bind('rep_pide:' + p.id).run();
+  await hoja(c, env, p, { nota: `Día de entrega: ${que}` });
+  await avisarCambioDropi(c, env, p, x, `🚚 Hoy no puede recibir{guia}. Pásalo antes de que salga el motorizado{orden}:`);
+  await contar(env, 'no_estoy', p.id, 1, p.id);
+  return waTexto(c, env, p, RESPUESTAS.reparto_listo(p.primer_nombre, que));
+}
+
 async function pedirReintento(c, env, p) {
   const previa = await propuestaGuardada(env, p);
   const x = { ...(sinProductos(previa) || {}), otro: sumarNota(previa, 'Volver a intentar la entrega', 'Volver a intentar') };
@@ -3482,7 +3540,7 @@ async function avisarCambioDropi(c, env, p, x, titulo) {
     x.sin_precio && p.dropi_id ? `Como cambia la cantidad, cuando lo hagas escribe aquí <code>/total VALOR</code> con el total del pedido.` : '',
     'Cuando esté hecho, toca el botón y yo le aviso a ella.',
   ].filter(Boolean).join('\n');
-  const paraDropi = p.estado === 'NOVEDAD' ? '\n\n' + (await bloqueDropiNovedad(env, p, x)) : '';
+  const paraDropi = ['NOVEDAD', 'EN_REPARTO'].includes(p.estado) ? '\n\n' + (await bloqueDropiNovedad(env, p, x)) : '';
   const r = await linea(c, env, p, `${que}\n${copiable(x)}${paraDropi}\n${pie}`, {
     reply_markup: { inline_keyboard: [[{ text: '✅ Ya lo cambié en Dropi', callback_data: `cambio_hecho:${p.id}:${x._v}` }]] },
   });
