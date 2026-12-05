@@ -1,4 +1,5 @@
-import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc } from './metricas.js';
+import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc, contar } from './metricas.js';
+import { telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
 
 const PLANTILLAS = {
   proveedor: {
@@ -227,6 +228,20 @@ const RESPUESTAS = {
   pedir_calle: (n, dir, ciudad) =>
     `¡Gracias por confirmar, ${n}! 💖 Antes de enviarlo: en la dirección tenemos «${dir}${ciudad ? ', ' + ciudad : ''}» y para que el mensajero llegue sin problema nos falta la calle.\n` +
     `¿Me escribes la calle principal y la que cruza (o el número de casa) y una referencia? Por ejemplo: Av. Amazonas y Colón, frente a la farmacia.`,
+  repedir_calle: () =>
+    `Y para enviártelo, ¿me pasas la calle principal, la que cruza y una referencia?`,
+  duplicado: (n, otro) =>
+    `${n}, veo que ya tienes otro pedido con nosotros (${otro}) 📦 ¿Quieres recibir los dos o este fue un error?`,
+  duplicado_dos: (n) =>
+    `¡Perfecto, ${n}! Te enviamos los dos 💖`,
+  duplicado_error: (n) =>
+    `Listo, ${n}, dejamos solo el primero y este no te llega. Gracias por avisar 💖`,
+  sin_cobertura: (n, ciudad) =>
+    `${n}, en ${ciudad} la transportadora no hace entregas a domicilio 😕 ¿Puedes retirarlo en su oficina? Pagas al retirar, igual que en casa.`,
+  oficina_si: (n) =>
+    `¡Listo, ${n}! Lo enviamos a la oficina y te avisamos por aquí cuando llegue para que lo retires 💖`,
+  oficina_no: (n) =>
+    `Entiendo, ${n}. Déjame revisar si hay otra forma de hacértelo llegar y te escribo por aquí.`,
   calle_ok: (n) =>
     `¡Listo, ${n}! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar.`,
   comprobante_revisar: (n) =>
@@ -793,11 +808,8 @@ function proximaApertura(c, ts = ahora()) {
   return dia + inicio * H - EC_OFFSET;
 }
 function normTel(t) {
-  let n = String(t || '').replace(/\D/g, '');
-  if (n.startsWith('593')) n = n.slice(3);
-  if (n.startsWith('0')) n = n.slice(1);
-  if (!/^9\d{8}$/.test(n)) return null;
-  return '593' + n;
+  const x = telefonoEc(t);
+  return x ? x.wa : null;
 }
 function telBonito(wa) {
   if (!wa || !/^593\d{9}$/.test(wa)) return wa || '';
@@ -939,7 +951,7 @@ async function pedidoPorTopico(env, tid) {
   return env.DB.prepare('SELECT * FROM pedidos WHERE topic_id=? ORDER BY creado_en DESC').bind(Number(tid)).first();
 }
 async function pedidoActivo(env, tel) {
-  const abierto = await env.DB.prepare('SELECT * FROM pedidos WHERE telefono=? AND cerrado=0 ORDER BY creado_en DESC').bind(tel).first();
+  const abierto = await env.DB.prepare('SELECT * FROM pedidos WHERE telefono=? AND cerrado=0 ORDER BY creado_en DESC, rowid DESC').bind(tel).first();
   if (abierto) return abierto;
   return env.DB.prepare('SELECT * FROM pedidos WHERE telefono=? AND creado_en>? ORDER BY creado_en DESC').bind(tel, ahora() - 30 * 24 * H).first();
 }
@@ -1661,6 +1673,7 @@ async function nuevoPedido(d, c, env, ctx) {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,'')`)
     .bind(p.id, p.num, p.nombre, p.primer_nombre, p.telefono, p.telefono_original, p.ciudad, p.provincia, p.direccion, p.detalle, p.total, p.quiere_abono, p.estado, p.abono, p.creado_en).run();
   if (!ins.meta || ins.meta.changes === 0) return { ok: true, repetido: true, id };
+  if (tel && String(d.telefono || '').replace(/\D/g, '') !== '0' + tel.slice(3)) await contar(env, 'telefono_corregido', id, 1, id).catch(() => {});
   await guardarAjuste(env, 'producto:' + id, clave);
   p._producto = clave;
   if (extras.length) await guardarAjuste(env, 'extras:' + id, JSON.stringify(extras));
@@ -1679,18 +1692,22 @@ async function nuevoPedido(d, c, env, ctx) {
 async function avisarPedido(p, tel, c, env) {
   const id = p.id;
   const desdeChat = await ajuste(env, 'desde_chat:' + id);
-  const otro = tel ? await env.DB.prepare(`SELECT num, estado FROM pedidos WHERE telefono=? AND id<>? AND cerrado=0 AND estado<>'CHAT' ORDER BY creado_en DESC`).bind(tel, id).first() : null;
+  const otro = await revisarDuplicado(c, env, p);
   await crearTopico(c, env, p);
   if (tel) await juntarChats(c, env, p, tel);
   if (p._deducidos) {
     await linea(c, env, p, `🧩 La hoja no me mandó los productos extra: el Apps Script publicado es una versión vieja. Por el total (${esc(p.total)}) el pedido es: ${esc(p.detalle)}. Así se lo confirmo a ella y así irá a Dropi. Publica la versión nueva del Apps Script.`);
     await hoja(c, env, p, { paquete: paqueteHoja(c, cantidadDe(p.detalle), p._deducidos) });
   }
-  if (otro) await linea(c, env, p, `⚠️ Este número ya tiene abierto el pedido #${otro.num || '?'} (${otro.estado.toLowerCase()}). Revisa si es repetido.`);
+  if (otro) {
+    await linea(c, env, p, `⚠️ Parece repetido: el pedido #${otro.pedido.num || '?'} (${esc(otro.pedido.estado.toLowerCase())}) tiene el mismo ${esc(otro.por)}. No creo la orden en Dropi hasta que ella me diga si quiere los dos o fue un error.`);
+    await urgente(c, env, p, 'posible pedido duplicado');
+  }
   if (p._totalRaro) await linea(c, env, p, `⚠️ El total de este pedido (${esc(p._totalRaro.recibido)}) no coincide con tus precios (${esc(p._totalRaro.esperado)} sin descuentos). No crearé la orden en Dropi sola: revísalo. Si está bien, toca 🧾 Crear orden en Dropi; si no, escribe /total VALOR.`);
 
   if (!tel) {
-    await linea(c, env, p, `📵 El celular "${esc(p.telefono_original)}" no parece un número ecuatoriano válido. No se le puede escribir; hay que llamar o revisar el pedido.`);
+    await linea(c, env, p, `📵 El celular "${esc(p.telefono_original)}" no parece un número ecuatoriano válido. No se le puede escribir y no creo la orden en Dropi con ese número. Si ella escribe por WhatsApp desde un número que coincide, lo uno solo; si no, llámala o revisa el pedido.`);
+    await urgente(c, env, p, 'el celular del pedido no es válido');
     return { ok: true, id, whatsapp: false };
   }
 
@@ -2045,6 +2062,7 @@ async function mensajeCliente(m, contactos, c, env) {
   if (reenvioNum) { const q = await pedidoPorNum(env, Number(reenvioNum)); if (q) return respuestaReenvio(m, c, env, q, tel); }
 
   let p = await pedidoActivo(env, tel);
+  if (!p) p = await unirTelefonoMalo(c, env, tel);
   if (!p) p = await chatSuelto(c, env, tel, perfil.name);
   await usarProducto(c, env, p);
   if (m.referral) {
@@ -2091,7 +2109,10 @@ async function mensajeCliente(m, contactos, c, env) {
     const que = interpretar(texto);
     const pendiente = p.estado === 'PENDIENTE' || p.estado === 'SIN_RESPUESTA';
     if (['PENDIENTE', 'SIN_RESPUESTA', 'CAMBIO', 'CONFIRMADO'].includes(p.estado) && quiereCancelar(texto)) return accionCliente('CANCELAR', c, env, p);
-    if (p.estado === 'CONFIRMADO' && !p.dropi_id && marcaTiempo(p, 'PIDE_CALLE') && !marcaTiempo(p, 'CALLE_OK') && ahora() - marcaTiempo(p, 'PIDE_CALLE') < 24 * H && pareceDireccion(texto)) return completarCalle(c, env, p, texto);
+    if (esperaCalle(p) && !noEsDireccion(texto)) {
+      const r = await recibirDireccion(c, env, p, texto);
+      if (r !== null) return r;
+    }
     if (p.estado === 'CONFIRMADO' && p.quiere_abono && p.abono === 'QUIERE' && !p.dropi_id && noAbona(texto)) {
       if (marcaTiempo(p, 'ABONO_OBLIGATORIO')) {
         await urgente(c, env, p, 'dice que no puede hacer el adelanto obligatorio');
@@ -2186,7 +2207,8 @@ async function mensajeCliente(m, contactos, c, env) {
       }
       if (ia.necesita_humano) await atencion(c, env, p, true, texto);
       if (pendiente) return waBotones(c, env, p, `${ia.respuesta}\n\nSi tu pedido está bien así, confírmalo aquí:`, BOTONES_PENDIENTE);
-      const enviado = await waTexto(c, env, p, ia.respuesta);
+      // Si estaba esperando la calle y preguntó otra cosa, le responde y le vuelve a pedir la calle en el mismo mensaje
+      const enviado = await waTexto(c, env, p, esperaCalle(p) ? `${ia.respuesta}\n\n${RESPUESTAS.repedir_calle()}` : ia.respuesta);
       if (venta && p.estado === 'CHAT') {
         if (enviado.ok && !ia.necesita_humano) await programarSeguimiento(env, p);
         else await cancelarProgramados(env, p.id, ['seguimiento']);
@@ -2417,6 +2439,22 @@ async function pedirTexto(c, env, p, variante) {
   return waTexto(c, env, p, texto);
 }
 
+// Un pedido de la web llegó con el celular mal escrito (por ejemplo, cortado a 7 dígitos) y ella escribe por WhatsApp
+// desde un número que coincide: se une el pedido a ese número y sigue la confirmación normal.
+async function unirTelefonoMalo(c, env, tel) {
+  const r = await env.DB.prepare(`SELECT * FROM pedidos WHERE estado='SIN_WHATSAPP' AND cerrado=0 AND creado_en>=? ORDER BY creado_en DESC LIMIT 50`).bind(ahora() - 72 * H).all();
+  const candidatos = (r.results || []).filter((x) => telefonoParecido(x.telefono_original, tel));
+  if (candidatos.length !== 1) return null;
+  const p = candidatos[0];
+  await actualizar(env, p.id, { telefono: tel, estado: 'PENDIENTE' });
+  p.telefono = tel; p.estado = 'PENDIENTE';
+  await contar(env, 'telefono_corregido', p.id, 1, p.id);
+  await linea(c, env, p, `📱 Escribió por WhatsApp desde ${esc(telBonito(tel))}, que coincide con el celular mal escrito del pedido («${esc(p.telefono_original)}»). Uní el pedido a este número.`);
+  await hoja(c, env, p, { telefono: '0' + tel.slice(3) });
+  await programar(env, p, 'confirmar', ahora() + 60 * 1000);
+  return p;
+}
+
 async function chatSuelto(c, env, tel, nombrePerfil) {
   const p = {
     id: `chat-${tel}-${ahora()}`, num: null, nombre: nombrePerfil || telBonito(tel), primer_nombre: nombreDePerfil(nombrePerfil || ''),
@@ -2439,6 +2477,7 @@ async function accionCliente(payload, c, env, p) {
   switch (String(payload || '').toUpperCase()) {
     case 'SI':
       if (p.estado === 'CAMBIO') return revisarCambio(c, env, p);
+      if (['PENDIENTE', 'SIN_RESPUESTA'].includes(p.estado) && marcaTiempo(p, 'DUP') && !marcaTiempo(p, 'DUP_OK')) return preguntarDuplicado(c, env, p);
       if (['PENDIENTE', 'SIN_RESPUESTA'].includes(p.estado)) return confirmarPedido(c, env, p);
       await linea(c, env, p, `ℹ️ Tocó "Sí" pero el pedido ya estaba ${esc(p.estado.toLowerCase())}.`);
       return;
@@ -2488,6 +2527,34 @@ async function accionCliente(payload, c, env, p) {
         return waBotones(c, env, p, RESPUESTAS.cancelar_retener(n), BOTONES_CANCELAR);
       }
     // falls through
+    case 'DUP_DOS':
+      if (!['PENDIENTE', 'SIN_RESPUESTA'].includes(p.estado)) return;
+      await quitarMarca(env, p, 'DUP');
+      await guardarMarca(env, p, 'DUP_OK:' + ahora());
+      await linea(c, env, p, `👍 Dice que quiere los dos pedidos.`);
+      await waTexto(c, env, p, RESPUESTAS.duplicado_dos(n));
+      return confirmarPedido(c, env, p);
+    case 'DUP_ERROR':
+      if (FINALES.has(p.estado) || enCamino(p) || (p.dropi_id && !['creada', 'creando'].includes(p.dropi_id))) return;
+      await cancelarProgramados(env, p.id);
+      await ponerEstado(c, env, p, 'CANCELADO', { atencion: 0 });
+      await contar(env, 'duplicado_evitado', p.id, 1, p.id);
+      await linea(c, env, p, `🔴 Dijo que este pedido fue un error (repetido). Lo cancelé; el otro sigue normal.`);
+      await hoja(c, env, p, { estado: 'CANCELADO', nota: 'Pedido repetido' });
+      await waTexto(c, env, p, RESPUESTAS.duplicado_error(n));
+      return cerrarTopico(c, env, p);
+    case 'OFICINA_SI':
+      if (FINALES.has(p.estado) || p.dropi_id) return;
+      await guardarMarca(env, p, 'OFICINA:' + ahora());
+      await hoja(c, env, p, { nota: 'Retira en oficina (sin cobertura a domicilio)' });
+      await linea(c, env, p, `🏢 Acepta retirar en la oficina de la transportadora. Dropi no deja elegir retiro en oficina por API: créala tú en Dropi con entrega en oficina y escribe aquí /orden NÚMERO.`);
+      await urgente(c, env, p, 'crear la orden con retiro en oficina');
+      return waTexto(c, env, p, RESPUESTAS.oficina_si(n));
+    case 'OFICINA_NO':
+      if (FINALES.has(p.estado) || p.dropi_id) return;
+      await atencion(c, env, p, true, 'no hay cobertura a domicilio y no puede retirar en oficina');
+      await linea(c, env, p, `🏢 No puede retirar en oficina y en su ciudad no hay entrega a domicilio. Decide tú: llamarla o cancelar.`);
+      return waTexto(c, env, p, RESPUESTAS.oficina_no(n));
     case 'CANCELAR_SI':
       if (FINALES.has(p.estado)) return;
       if (enCamino(p)) {
@@ -2999,20 +3066,92 @@ function direccionDebil(dir) {
   return !/(\bcalles?\b|\bav\b|\bav\.|avenida|\by\b|\bentre\b|#|\bn[o°º]\.?\s*\d|\bnumero\b|\bmz\b|manzana|\bsl\b|solar|\bvilla\b|\bcdla\b|ciudadela|\bkm\s*\d|\bkm\b|kilometro|\bvia\b|\bpasaje\b|\bpsje\b|\bcoop\b|cooperativa|\burb\b|urbanizacion|\bbloque\b|\btransversal\b|\bpeatonal\b|\b[nseo]\d+[a-z]?\b|\boe?\d+|\d+-\d+)/.test(s);
 }
 async function pedirCalle(c, env, p) {
-  if (!p.telefono || marcaTiempo(p, 'PIDE_CALLE') || !direccionDebil(p.direccion)) return false;
+  if (!p.telefono || marcaTiempo(p, 'PIDE_CALLE')) return false;
+  // La IA separa la dirección en partes; si no responde, se usa la revisión de siempre
+  const partes = await leerDireccionIA(c, env, p, p.direccion);
+  let falta;
+  if (partes && partes.es_direccion !== false) {
+    falta = faltaDeDireccion(partes);
+    if (!falta.length) return false;
+    await guardarAjuste(env, 'dir_partes:' + p.id, JSON.stringify(partes));
+  } else if (!direccionDebil(p.direccion)) return false;
   await cancelarProgramados(env, p.id, ['despachar']);
   await guardarMarca(env, p, 'PIDE_CALLE:' + ahora());
-  const r = await waTexto(c, env, p, RESPUESTAS.pedir_calle(p.primer_nombre, p.direccion, p.ciudad));
+  const texto = falta && p.direccion
+    ? `¡Gracias por confirmar, ${p.primer_nombre}! 💖 En la dirección tenemos «${p.direccion}${p.ciudad ? ', ' + p.ciudad : ''}». ${pedirLoQueFalta('', falta).replace(/^./, (x) => x.toUpperCase())}`
+    : RESPUESTAS.pedir_calle(p.primer_nombre, p.direccion, p.ciudad);
+  const r = await waTexto(c, env, p, texto);
   if (!r.ok) { await quitarMarca(env, p, 'PIDE_CALLE'); return false; }
   await programar(env, p, 'despachar', ahora() + 3 * H);
   await linea(c, env, p, `📍 La dirección no tiene calle («${esc(p.direccion)}»). Le pedí la calle y una referencia antes de crear la orden. Si no responde en 3 h, la despacho igual.`);
   return true;
 }
+function esperaCalle(p) {
+  return p.estado === 'CONFIRMADO' && !p.dropi_id && marcaTiempo(p, 'PIDE_CALLE') && !marcaTiempo(p, 'CALLE_OK') && ahora() - marcaTiempo(p, 'PIDE_CALLE') < 24 * H;
+}
+
+// La IA separa la dirección en ciudad, sector, calle principal, secundaria, número y referencia.
+// Devuelve null si no hay IA o no respondió (y entonces se sigue como antes).
+async function leerDireccionIA(c, env, p, texto) {
+  if (!c.ia || !String(texto || '').trim()) return null;
+  const sistema = 'Lees direcciones de Ecuador escritas por clientas (con faltas, sin tildes, con jerga). Responde SOLO un JSON con: ' +
+    'es_direccion (false si el texto es una pregunta, un saludo o cualquier cosa que no sirva para encontrar la casa), ciudad, sector (barrio, ciudadela, cooperativa), ' +
+    'principal (calle principal), secundaria (calle que cruza), numero (casa, villa, manzana, lote o numeración), referencia (algo que se vea: un local, un parque, el color de la casa). ' +
+    'Copia lo que ella escribió, corrigiendo solo nombres conocidos de calles o ciudades. Nunca inventes: si no lo dijo, deja "". Un barrio solo no es calle principal.';
+  try {
+    const j = await llamarLLM(c, { model: c.LLM_MODELO, temperature: 0, max_tokens: 200, messages: [{ role: 'system', content: sistema }, { role: 'user', content: `Ciudad del pedido: ${p.ciudad || 'no dice'}\nTexto: ${String(texto).slice(0, 400)}` }] }, { limite: 9000 });
+    const d = jsonDeTexto(((j.choices || [])[0] || {}).message ? j.choices[0].message.content : '');
+    if (!d || typeof d !== 'object') return null;
+    const limpio = (v) => String(v == null ? '' : v).trim().slice(0, 120);
+    return { es_direccion: d.es_direccion !== false, ciudad: limpio(d.ciudad), sector: limpio(d.sector), principal: limpio(d.principal), secundaria: limpio(d.secundaria), numero: limpio(d.numero), referencia: limpio(d.referencia) };
+  } catch (e) {
+    return null;
+  }
+}
+
+// Llegó la respuesta a "¿me pasas la calle?". Devuelve null si al final no era una dirección (sigue el flujo normal).
+async function recibirDireccion(c, env, p, texto) {
+  const nueva = await leerDireccionIA(c, env, p, texto);
+  if (nueva && !nueva.es_direccion) return null;
+  if (!nueva) return completarCalle(c, env, p, texto);
+  const antes = JSON.parse((await ajuste(env, 'dir_partes:' + p.id)) || '{}');
+  const junta = { ...antes };
+  for (const [k, v] of Object.entries(nueva)) if (v && k !== 'es_direccion') junta[k] = v;
+  const falta = faltaDeDireccion(junta);
+  if (falta.length && !marcaTiempo(p, 'PIDE_FALTA')) {
+    await guardarAjuste(env, 'dir_partes:' + p.id, JSON.stringify(junta));
+    await guardarMarca(env, p, 'PIDE_FALTA:' + ahora());
+    await linea(c, env, p, `📍 Mandó parte de la dirección (${esc(armarDireccion(junta))}). Le pedí solo lo que falta: ${esc(falta.join(' y '))}.`);
+    return waTexto(c, env, p, pedirLoQueFalta(p.primer_nombre, falta));
+  }
+  await contar(env, 'direccion_completada', p.id, 1, p.id);
+  return completarCalle(c, env, p, armarDireccion(junta) || texto);
+}
+
 function pareceDireccion(t) {
   const s = String(t || '').trim();
   if (s.length < 8 || /\?/.test(s)) return false;
   return !/^(ok|okay|si|sí|ya|listo|gracias|bueno|dale|perfecto|vale|claro)\b[\s!.👍💖]*$/i.test(s);
 }
+// Pedidos abiertos de los últimos 7 días con el mismo teléfono, o con el mismo nombre y dirección.
+async function revisarDuplicado(c, env, p) {
+  const r = await env.DB.prepare(`SELECT id, num, estado, telefono, nombre, direccion, detalle, total FROM pedidos
+      WHERE id<>? AND creado_en>=? AND estado NOT IN ('CHAT','CANCELADO','ENTREGADO','DEVUELTO') ORDER BY creado_en DESC LIMIT 200`).bind(p.id, ahora() - 7 * 24 * H).all();
+  const dup = buscarDuplicado(p, r.results || []);
+  if (dup) {
+    await guardarMarca(env, p, 'DUP:' + ahora());
+    await guardarAjuste(env, 'dup:' + p.id, JSON.stringify({ num: dup.pedido.num, detalle: dup.pedido.detalle, total: dup.pedido.total, por: dup.por }));
+  }
+  return dup;
+}
+
+async function preguntarDuplicado(c, env, p) {
+  const d = JSON.parse((await ajuste(env, 'dup:' + p.id)) || '{}');
+  const otro = [d.detalle, d.total].filter(Boolean).join(', ') || (d.num ? '#' + d.num : 'otro pedido');
+  await linea(c, env, p, `⚠️ Confirmó, pero ya tiene otro pedido (${esc(otro)}). Le pregunté si quiere los dos o fue un error.`);
+  return waBotones(c, env, p, RESPUESTAS.duplicado(p.primer_nombre, otro), [['DUP_DOS', 'Quiero los dos'], ['DUP_ERROR', 'Fue un error']]);
+}
+
 async function completarCalle(c, env, p, texto) {
   const nueva = `${String(texto).trim().slice(0, 200)} (antes: ${p.direccion})`.slice(0, 300);
   await actualizar(env, p.id, { direccion: nueva });
@@ -5256,6 +5395,30 @@ function elegirTransportadora(opciones, historial, total, c) {
   return validas[0];
 }
 
+// Antes de crear la orden: cotiza con el MCP de Dropi (quote_shipping) para saber si hay cobertura a domicilio.
+// Solo se considera "sin cobertura" si Dropi lo dice; si la cotización falla por otra cosa, se sigue como siempre.
+async function revisarCobertura(c, env, p, ciudad, productos) {
+  try {
+    const args = await argsCotizacion(c, env, ciudad, productos);
+    if (!args) return { sin: false, error: 'Dropi no tiene cotizador' };
+    const r = await dropiTool(c, env, 'quote_shipping', args);
+    const opciones = opcionesEnvio(r);
+    if (!opciones.length && sinCobertura(r)) return { sin: true, motivo: JSON.stringify(r).slice(0, 200) };
+    return { sin: false, opciones };
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (sinCobertura(msg)) return { sin: true, motivo: msg.slice(0, 200) };
+    return { sin: false, error: msg.slice(0, 200) };
+  }
+}
+
+async function ofrecerOficina(c, env, p, ciudad, cob) {
+  await cancelarProgramados(env, p.id, ['despachar']);
+  await linea(c, env, p, `🚚 Dropi dice que no hay cobertura a domicilio en ${esc(cap(ciudad.nombre))} (${esc(cob.motivo || '')}). No creé la orden; le ofrecí retirar en oficina.`);
+  if (!p.telefono || !ventanaAbierta(p)) return urgente(c, env, p, 'sin cobertura a domicilio: hay que ofrecerle retirar en oficina');
+  return waBotones(c, env, p, RESPUESTAS.sin_cobertura(p.primer_nombre, cap(ciudad.nombre)), [['OFICINA_SI', 'Sí, lo retiro'], ['OFICINA_NO', 'No puedo']]);
+}
+
 async function cotizarEnvio(c, env, p, ciudad, productos, total) {
   const anotar = (x) => guardarAjuste(env, 'dropi_cotizacion', JSON.stringify({ fecha: fmtFecha(ahora()), pedido: p.id, ciudad: ciudad.nombre, ...x }));
   try {
@@ -5306,7 +5469,9 @@ async function dropiDespachar(c, env, p, forzado) {
     await terminar();
   };
   if (!c.DROPI_PRODUCTO_ID) return noPude('falta DROPI_PRODUCTO_ID', 'Falta DROPI_PRODUCTO_ID en Cloudflare, así que no creé la orden. Créala tú en Dropi y escribe aquí /orden NÚMERO.');
-  if (!p.telefono) return noPude('su celular no es válido', `No creé la orden en Dropi porque su celular («${esc(p.telefono_original || '')}») no es válido. Créala tú en Dropi con el número correcto y escribe aquí /orden NÚMERO para que yo la siga.`);
+  if (!forzado && marcaTiempo(p, 'DUP') && !marcaTiempo(p, 'DUP_OK')) return noPude('posible pedido duplicado', 'No creé la orden en Dropi porque parece repetida y ella todavía no dijo si quiere los dos. Si sí los quiere, toca 🧾 Crear orden en Dropi.');
+  if (!forzado && marcaTiempo(p, 'OFICINA')) return noPude('crear la orden con retiro en oficina', 'Este pedido va con retiro en oficina: créalo tú en Dropi y escribe aquí /orden NÚMERO.');
+  if (!p.telefono || !telefonoEc(p.telefono)) return noPude('su celular no es válido', `No creé la orden en Dropi porque su celular («${esc(p.telefono_original || '')}») no es válido. Créala tú en Dropi con el número correcto y escribe aquí /orden NÚMERO para que yo la siga.`);
   if (!(await ajuste(env, 'dropi_tokens'))) return noPude('Dropi no está conectado al bot', 'Dropi no está conectado al bot, así que no creé la orden. Créala tú en Dropi y escribe aquí /orden NÚMERO para que yo la siga.');
   const total = p.abono === 'PAGADO' || (p.abono === 'COMPROBANTE' && p.quiere_abono) ? Math.max(0, (monto(p.total) || 0) - Number(c.ABONO_MONTO) - Number(c.ABONO_DESCUENTO)) : monto(p.total) || 0;
   if (!(total > 0)) return noPude('no sé cuánto debe pagar', 'No sé cuánto debe pagar, así que no creé la orden. Créala tú en Dropi y escribe aquí /orden NÚMERO TOTAL.');
@@ -5363,7 +5528,10 @@ async function dropiDespachar(c, env, p, forzado) {
       }
       return soltar('no sé de qué provincia es', `En Dropi hay más de una «${esc(cap(p.ciudad))}» (${esc(lista)}) y no sé cuál es la de ella. Créala tú en Dropi y escribe aquí /orden NÚMERO.`);
     }
-    const telEntrega = await ajuste(env, 'entrega:' + p.id);
+    const telEntregaCrudo = await ajuste(env, 'entrega:' + p.id);
+    const telEntregaOk = telEntregaCrudo ? telefonoEc(telEntregaCrudo) : null;
+    if (telEntregaCrudo && !telEntregaOk) await linea(c, env, p, `📵 El número para la entrega («${esc(telEntregaCrudo)}») no es un celular válido; uso el de su WhatsApp.`);
+    const telEntrega = telEntregaOk ? telEntregaOk.local : null;
     const partes = String(p.nombre || '').trim().split(/\s+/);
     const nombre = partes.slice(0, Math.max(1, partes.length - 1)).join(' ') || p.nombre;
     const apellido = partes.length > 1 ? partes.slice(-1)[0] : p.nombre;
@@ -5376,6 +5544,14 @@ async function dropiDespachar(c, env, p, forzado) {
       shop_order_id: p.id, shop_order_number: p.num != null ? String(p.num) : undefined,
       notes: `okaa #${p.num || ''} · ${p.detalle} · total ${p.total}${['PAGADO', 'COMPROBANTE'].includes(p.abono) ? ' · ABONÓ ' + dinero(Number(c.ABONO_MONTO)) + ' (' + p.abono + '), cobrar ' + dinero(total) : ''}`.slice(0, 250),
     };
+    if (!forzado) {
+      const cob = await revisarCobertura(c, env, p, ciudad, productos);
+      if (cob.sin) {
+        await soltar();
+        return ofrecerOficina(c, env, p, ciudad, cob);
+      }
+      if (cob.opciones && cob.opciones.length) await linea(c, env, p, `🚚 Hay cobertura en ${esc(cap(ciudad.nombre))}: ${esc(cob.opciones.filter((o) => o.precio != null).sort((a, b) => a.precio - b.precio).slice(0, 3).map((o) => `${cap(o.nombre) || o.id} ${dinero(o.precio)}`).join(', ') || 'Dropi cotizó el envío')}`);
+    }
     const porTienda = !!c.DROPI_TOKEN;
     const fija = transportadoraPara(c, ciudad.departamento);
     const elegir = /^(si|sí|yes|true|1)$/i.test(c.DROPI_ELEGIR_TRANSPORTADORA) && !(porTienda && (await ajuste(env, 'dropi_transp_tienda')) === 'no');
