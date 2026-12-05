@@ -11,6 +11,8 @@ export const PRECIOS_DEF = {
   ia_precio_entrada: 0.28, // USD por millón de tokens de entrada
   ia_precio_salida: 1.1, // USD por millón de tokens de salida
   wa_precio_plantilla: 0.011, // USD por plantilla de utilidad en Ecuador
+  ref_sin_confirmar_min: 0.45, // entrega típica de contraentrega sin confirmar (investigación)
+  ref_sin_confirmar_max: 0.65,
 };
 
 // Nombre de cada contador de la tabla eventos, como sale en el panel.
@@ -169,14 +171,43 @@ export async function calcular(env, op = {}) {
   const antes = await resumenDropi(env, histDesde, inicioBot);
   const con = await resumenDropi(env, desde, hasta);
 
-  // Devoluciones evitadas: las que habrían vuelto con la tasa de antes, menos las que de verdad volvieron.
-  // Se cuentan también las cancelaciones a tiempo, porque antes del bot esas órdenes salían igual.
-  let evitadas = null;
-  if (antes.tasaDevolucion != null) {
-    const base = cerradas + e.cancelados_a_tiempo;
-    evitadas = Math.max(0, Math.round(antes.tasaDevolucion * base - e.devueltos));
+  // 1. Confirmados por WhatsApp contra despachados sin confirmar
+  const grupos = await env.DB.prepare(`SELECT (confirmado_en IS NOT NULL) conf, SUM(estado='ENTREGADO') ent, SUM(estado='DEVUELTO') dev
+      FROM pedidos WHERE estado<>'CHAT' AND creado_en>=? AND creado_en<? AND dropi_id IS NOT NULL AND dropi_id NOT IN ('', 'creada', 'creando')
+      GROUP BY conf`).bind(t0, t1).all();
+  const grupo = (x) => { const ent = Number(x && x.ent) || 0, dev = Number(x && x.dev) || 0; return { entregados: ent, devueltos: dev, cerradas: ent + dev, tasaEntrega: tasa(ent, ent + dev) }; };
+  const confirmacion = {
+    confirmados: grupo((grupos.results || []).find((x) => x.conf === 1)),
+    sinConfirmar: grupo((grupos.results || []).find((x) => x.conf === 0)),
+    // 2. Promedio de contraentrega sin confirmar, de la investigación
+    referencia: { min: p.ref_sin_confirmar_min, max: p.ref_sin_confirmar_max },
+  };
+
+  // 3. Semana contra semana: ventanas de 7 días hacia atrás desde hoy, por fecha del pedido
+  const semanas = [];
+  const finHoy = inicioDiaEc(hoy) + DIA;
+  for (let i = 0; i < (op.semanas || 6); i++) {
+    const b = finHoy - i * 7 * DIA, a = b - 7 * DIA;
+    if (b <= inicioDiaEc(inicioBot)) break;
+    const r = await env.DB.prepare(`SELECT COUNT(*) pedidos, SUM(confirmado_en IS NOT NULL) confirmados, SUM(estado='ENTREGADO') entregados, SUM(estado='DEVUELTO') devueltos,
+        SUM(estado IN ('DESPACHADO','EN_REPARTO','NOVEDAD')) en_camino FROM pedidos WHERE estado<>'CHAT' AND creado_en>=? AND creado_en<?`).bind(a, b).first();
+    const s = { desde: fechaEc(a), hasta: fechaEc(b - 1) };
+    for (const k of ['pedidos', 'confirmados', 'entregados', 'devueltos', 'en_camino']) s[k] = Number(r && r[k]) || 0;
+    s.tasaEntrega = tasa(s.entregados, s.entregados + s.devueltos);
+    semanas.push(s);
   }
-  const ahorro = evitadas == null ? null : evitadas * p.flete_devolucion;
+
+  // Devoluciones evitadas: las que habrían vuelto sin el bot, menos las que de verdad volvieron.
+  // La tasa "sin el bot" sale, en este orden, de: Dropi antes del bot (si hay 10 o más cerradas),
+  // los despachados sin confirmar (si hay 10 o más), o el punto medio del promedio de contraentrega sin confirmar.
+  // Se cuentan también las cancelaciones a tiempo, porque sin el bot esas órdenes salían igual.
+  let refDev, refFuente;
+  if (antes.cerradas >= 10) { refDev = antes.tasaDevolucion; refFuente = 'Dropi antes del bot'; }
+  else if (confirmacion.sinConfirmar.cerradas >= 10) { refDev = 1 - confirmacion.sinConfirmar.tasaEntrega; refFuente = 'pedidos despachados sin confirmar'; }
+  else { refDev = 1 - (p.ref_sin_confirmar_min + p.ref_sin_confirmar_max) / 2; refFuente = 'promedio de contraentrega sin confirmar'; }
+  const base = cerradas + e.cancelados_a_tiempo;
+  const evitadas = Math.max(0, Math.round(refDev * base - e.devueltos));
+  const ahorro = evitadas * p.flete_devolucion;
 
   // Costos: IA (tokens guardados) y plantillas de WhatsApp
   const ia = await env.DB.prepare('SELECT COUNT(*) llamadas, COALESCE(SUM(entrada),0) entrada, COALESCE(SUM(salida),0) salida FROM ia_uso WHERE creado_en>=? AND creado_en<?').bind(t0, t1).first();
@@ -202,8 +233,11 @@ export async function calcular(env, op = {}) {
     novedades,
     antes,
     con,
+    confirmacion,
+    semanas,
     evitadas,
     ahorro,
+    referenciaDevolucion: { tasa: refDev, fuente: refFuente },
     costos: {
       ia: costoIA, iaLlamadas: Number(ia.llamadas) || 0, iaTokens: Number(ia.entrada) + Number(ia.salida),
       whatsapp: costoWA, plantillas: Number(pl && pl.n) || 0,
@@ -267,8 +301,11 @@ export async function sincronizarHistorial(env, listar, op = {}) {
     const fin = sumarDias(cur.desde, 89) < cur.hasta ? sumarDias(cur.desde, 89) : cur.hasta;
     const r = await listar({ from: cur.desde, until: fin, result_number: 100, start: cur.start });
     llamadas++;
-    const items = itemsDeLista(r);
-    guardadas += await guardarOrdenes(env, items.map(ordenMinima), op.ahora);
+    const items = (op.items || itemsDeLista)(r);
+    const minimas = items.map(ordenMinima).filter(Boolean);
+    guardadas += await guardarOrdenes(env, minimas, op.ahora);
+    // Si Dropi respondió algo pero no entendí ninguna orden, guardo una muestra (solo en D1) para revisar el formato.
+    if (!minimas.length && r) await env.DB.prepare('INSERT OR REPLACE INTO ajustes (clave, valor) VALUES (?, ?)').bind('hist_muestra', JSON.stringify(r).slice(0, 1500)).run();
     if (items.length >= 100) cur.start += 100;
     else { cur.desde = sumarDias(fin, 1); cur.start = 0; }
   }
@@ -291,7 +328,7 @@ const fechaCorta = (f) => {
 };
 
 export function textoTelegram(m) {
-  const e = m.embudo;
+  const e = m.embudo, cf = m.confirmacion;
   const l = [];
   l.push(`<b>Impacto del bot</b> (${fechaCorta(m.rango.desde)} a hoy)`);
   l.push('');
@@ -300,36 +337,48 @@ export function textoTelegram(m) {
   l.push(`Entregados: ${e.entregados} · devueltos ${e.devueltos}`);
   l.push(`<b>Tasa de entrega: ${pct(e.tasaEntrega)}</b> · devolución ${pct(e.tasaDevolucion)}`);
   l.push('');
-  l.push(`<b>Antes del bot</b> (Dropi): entrega ${pct(m.antes.tasaEntrega)} de ${m.antes.cerradas} órdenes cerradas`);
-  l.push(`<b>Con el bot</b> (Dropi): entrega ${pct(m.con.tasaEntrega)} de ${m.con.cerradas}`);
+  l.push(`<b>Confirmados por WhatsApp:</b> ${pct(cf.confirmados.tasaEntrega)} entregados (${cf.confirmados.entregados} de ${cf.confirmados.cerradas})`);
+  l.push(`<b>Despachados sin confirmar:</b> ${pct(cf.sinConfirmar.tasaEntrega)} (${cf.sinConfirmar.entregados} de ${cf.sinConfirmar.cerradas})`);
+  l.push(`Promedio de contraentrega sin confirmar: ${pct(cf.referencia.min)} a ${pct(cf.referencia.max)}`);
+  if (m.antes.cerradas) l.push(`Antes del bot (Dropi): ${pct(m.antes.tasaEntrega)} de ${m.antes.cerradas}`);
+  l.push('');
+  l.push('<b>Semana contra semana</b> (pedidos de cada semana)');
+  for (const s of m.semanas) l.push(`${fechaCorta(s.desde)}–${fechaCorta(s.hasta)}: ${s.pedidos} ped · ${s.entregados} ent · ${s.devueltos} dev · ${pct(s.tasaEntrega)}${s.en_camino ? ` · ${s.en_camino} en camino` : ''}`);
   l.push('');
   l.push(`Novedades: ${m.novedades.salvadas} salvadas · ${m.novedades.perdidas} perdidas · ${m.novedades.abiertas} abiertas`);
   l.push(`Cancelaciones a tiempo: ${e.cancelados_a_tiempo}`);
   l.push(`Devoluciones evitadas: ${num(m.evitadas)} → ahorro ${usd(m.ahorro)}`);
+  l.push(`<i>(contra ${pct(m.referenciaDevolucion.tasa)} de devolución: ${m.referenciaDevolucion.fuente})</i>`);
   l.push('');
   l.push(`Costo IA ${usd4(m.costos.ia)} (${m.costos.iaLlamadas} llamadas) · WhatsApp ${usd4(m.costos.whatsapp)}`);
   l.push(`Costo por pedido: ${usd4(m.costos.porPedido)}`);
   const extra = Object.entries(m.contadores).filter(([, n]) => n > 0).map(([k, n]) => `${CONTADORES[k] || k}: ${n}`);
   if (extra.length) { l.push(''); l.push(extra.join('\n')); }
-  if (!m.sync) l.push('\nFalta bajar el histórico de Dropi: /metricas sync');
-  else if (m.sync.pendiente) l.push('\nEl histórico de Dropi se sigue bajando (/metricas sync para seguir).');
   return l.join('\n');
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 
 export function paginaPanel(m) {
-  const e = m.embudo;
-  const barra = (v) => `<div class="barra"><i style="width:${v == null ? 0 : Math.round(v * 100)}%"></i></div>`;
+  const e = m.embudo, cf = m.confirmacion;
+  const barra = (v, clase = '') => `<div class="barra ${clase}"><i style="width:${v == null ? 0 : Math.round(v * 100)}%"></i></div>`;
   const fila = (k, v) => `<div class="fila"><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
   const embudo = [['Pedidos', e.pedidos], ['Confirmados', e.confirmados], ['Despachados', e.despachados], ['Entregados', e.entregados], ['Devueltos', e.devueltos]];
   const maxE = Math.max(1, e.pedidos);
   const contadores = Object.entries(CONTADORES).map(([k, nombre]) => fila(nombre, num(m.contadores[k] || 0))).join('');
-  const sub = m.antes.tasaEntrega != null && m.con.tasaEntrega != null ? Math.round((m.con.tasaEntrega - m.antes.tasaEntrega) * 100) : null;
+  // Comparación de tasas de entrega: barras con la banda del promedio de contraentrega sin confirmar
+  const ref = cf.referencia;
+  const comp = [
+    ['Confirmados por WhatsApp', cf.confirmados, 'bueno'],
+    ['Despachados sin confirmar', cf.sinConfirmar, 'gris'],
+  ];
+  const banda = `<span class="banda" style="left:${Math.round(ref.min * 100)}%;width:${Math.round((ref.max - ref.min) * 100)}%"></span>`;
+  const compHtml = comp.map(([k, g, clase]) => `<div class="comp"><div class="comp-k"><span>${k}</span><b>${pct(g.tasaEntrega)}</b></div><div class="pista">${banda}${barra(g.tasaEntrega, clase)}</div><div class="comp-n">${g.entregados} entregados de ${g.cerradas} cerrados</div></div>`).join('');
+  const semanas = m.semanas.map((s) => `<tr><td>${fechaCorta(s.desde)}–${fechaCorta(s.hasta)}</td><td>${s.pedidos}</td><td>${s.entregados}</td><td>${s.devueltos}</td><td><b>${pct(s.tasaEntrega)}</b></td></tr>`).join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>Panel de impacto</title>
 <style>
-:root{--fondo:#fff;--texto:#16181d;--suave:#5f6672;--linea:#e6e8ec;--marca:#1f6f5c;--malo:#b54834;--caja:#f6f7f9}
+:root{--fondo:#fff;--texto:#16181d;--suave:#5f6672;--linea:#e6e8ec;--marca:#1f6f5c;--malo:#b54834;--caja:#f6f7f9;--banda:#d9e7e2}
 *{box-sizing:border-box}body{margin:0;background:var(--fondo);color:var(--texto);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:20px 16px 40px}
 h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--suave);margin:28px 0 10px;font-weight:600}
@@ -339,12 +388,20 @@ h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;lett
 .tarjeta .n{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
 .tarjeta .k{color:var(--suave);font-size:13px}
 .tarjeta.marca .n{color:var(--marca)}
-.cambio{margin-top:10px;padding:12px 14px;border:1px solid var(--linea);border-radius:10px;font-size:14px}
 .fila{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--linea)}
 .fila b{font-variant-numeric:tabular-nums;font-weight:600}
 .embudo .fila{display:grid;grid-template-columns:110px 1fr 44px;align-items:center}
 .barra{height:10px;background:var(--caja);border-radius:5px;overflow:hidden}.barra i{display:block;height:100%;background:var(--marca)}
-.embudo .malo .barra i{background:var(--malo)}
+.embudo .malo .barra i,.barra.malo i{background:var(--malo)}.barra.gris i{background:#8a919c}
+.comp{margin-bottom:14px}.comp-k{display:flex;justify-content:space-between}.comp-k b{font-size:18px;font-variant-numeric:tabular-nums}
+.comp-n{color:var(--suave);font-size:12px;margin-top:3px}
+.pista{position:relative;margin-top:6px}.pista .barra{position:relative;background:transparent;height:14px;border-radius:4px}.pista .barra i{border-radius:4px;opacity:.92}
+.pista::before{content:"";position:absolute;inset:0;background:var(--caja);border-radius:4px}
+.banda{position:absolute;top:-3px;bottom:-3px;background:var(--banda);border-radius:3px}
+.leyenda{display:flex;align-items:center;gap:6px;color:var(--suave);font-size:12px;margin-top:4px}.leyenda i{display:inline-block;width:14px;height:10px;background:var(--banda);border-radius:2px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th{font-weight:600;color:var(--suave);font-size:12px;text-align:right;padding:6px 4px;border-bottom:1px solid var(--linea)}
+td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--linea)}th:first-child,td:first-child{text-align:left}
 form{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:14px;font-size:13px;color:var(--suave)}
 input{font:inherit;padding:6px 8px;border:1px solid var(--linea);border-radius:6px;color:var(--texto);background:var(--fondo)}
 button{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(--texto);color:var(--fondo)}
@@ -356,17 +413,24 @@ button{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(-
 <form method="get"><label>Desde<br><input type="date" name="desde" value="${esc(m.rango.desde)}"></label><label>Hasta<br><input type="date" name="hasta" value="${esc(m.rango.hasta)}"></label><button>Ver</button></form>
 
 <div class="grande">
-  <div class="tarjeta marca"><div class="n">${pct(m.con.tasaEntrega ?? e.tasaEntrega)}</div><div class="k">entrega con el bot</div></div>
-  <div class="tarjeta"><div class="n">${pct(m.antes.tasaEntrega)}</div><div class="k">entrega antes del bot</div></div>
+  <div class="tarjeta marca"><div class="n">${pct(cf.confirmados.tasaEntrega)}</div><div class="k">entrega de los confirmados por WhatsApp</div></div>
+  <div class="tarjeta"><div class="n">${pct(ref.min).replace(' %', '')}–${pct(ref.max)}</div><div class="k">promedio de contraentrega sin confirmar</div></div>
   <div class="tarjeta"><div class="n">${num(m.evitadas)}</div><div class="k">devoluciones evitadas</div></div>
   <div class="tarjeta marca"><div class="n">${usd(m.ahorro)}</div><div class="k">ahorro en fletes</div></div>
 </div>
-${sub != null ? `<div class="cambio">La tasa de entrega ${sub >= 0 ? 'subió' : 'bajó'} <b>${Math.abs(sub)} puntos</b>: ${m.antes.entregado} de ${m.antes.cerradas} antes, ${m.con.entregado} de ${m.con.cerradas} con el bot (órdenes cerradas en Dropi).</div>` : ''}
+
+<h2>Tasa de entrega</h2>
+${compHtml}
+<div class="leyenda"><i></i> promedio de contraentrega sin confirmar (${pct(ref.min)} a ${pct(ref.max)})</div>
+${m.antes.cerradas ? fila('Antes del bot (Dropi)', `${pct(m.antes.tasaEntrega)} · ${m.antes.entregado} de ${m.antes.cerradas}`) : ''}
+
+<h2>Semana contra semana</h2>
+<table><thead><tr><th>Semana</th><th>Pedidos</th><th>Entreg.</th><th>Devuel.</th><th>Entrega</th></tr></thead><tbody>${semanas}</tbody></table>
 
 <h2>Embudo</h2>
 <div class="embudo">${embudo.map(([k, v], i) => `<div class="fila${i === 4 ? ' malo' : ''}"><span>${k}</span>${barra(v / maxE)}<b>${v}</b></div>`).join('')}</div>
 ${fila('Confirmación por WhatsApp', pct(e.tasaConfirmacion))}
-${fila('Tasa de entrega (pedidos del bot)', pct(e.tasaEntrega))}
+${fila('Tasa de entrega (todos los pedidos del bot)', pct(e.tasaEntrega))}
 ${fila('Tasa de devolución', pct(e.tasaDevolucion))}
 ${fila('En camino', num(e.en_camino))}
 
@@ -385,7 +449,7 @@ ${fila('Costo por entrega', usd4(m.costos.porEntrega))}
 <h2>Funciones</h2>
 ${contadores}
 
-<p class="nota">Tasa de entrega = entregados ÷ (entregados + devueltos). "Antes" son las órdenes de Dropi creadas antes del ${esc(fechaCorta(m.rango.inicioBot))}. Devoluciones evitadas = las que habrían vuelto con la tasa de devolución de antes (contando las cancelaciones a tiempo, que antes salían igual) menos las que volvieron. Flete por devolución: ${usd(m.precios.flete_devolucion)}. ${m.sync ? `Histórico de Dropi: ${m.sync.ordenes} órdenes${m.sync.pendiente ? ', todavía bajando' : ''}.` : 'Falta bajar el histórico de Dropi.'}</p>
+<p class="nota">Tasa de entrega = entregados ÷ (entregados + devueltos); los que siguen en camino no cuentan. Semana contra semana agrupa los pedidos por el día en que se hicieron, en bloques de 7 días hacia atrás desde hoy. Devoluciones evitadas = las que habrían vuelto con ${pct(m.referenciaDevolucion.tasa)} de devolución (${esc(m.referenciaDevolucion.fuente)}), contando las cancelaciones a tiempo, menos las que volvieron. Flete por devolución: ${usd(m.precios.flete_devolucion)}.</p>
 </main></body></html>`;
 }
 

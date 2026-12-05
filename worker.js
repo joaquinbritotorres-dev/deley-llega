@@ -5778,7 +5778,7 @@ async function comandoMetricas(c, env, texto) {
   if (sub === 'sync') {
     const desde = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : (await ajuste(env, 'hist_cursor')) ? null : fechaEc(ahora() - 365 * 24 * H);
     try {
-      const r = await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde, maxLlamadas: 20 });
+      const r = await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde, maxLlamadas: 20, items: listaDe });
       return `Histórico de Dropi: ${r.ordenes} órdenes guardadas.${r.hecho ? '' : ' Falta una parte: vuelve a mandar /metricas sync (o se completa solo en el cron).'}`;
     } catch (e) {
       return `No pude bajar el histórico de Dropi: ${esc(String(e.message || e).slice(0, 200))}`;
@@ -5793,11 +5793,13 @@ async function cronHistorial(c, env) {
   if (!(await ajuste(env, 'dropi_tokens'))) return;
   const hoy = fechaEc(ahora());
   const pendiente = await ajuste(env, 'hist_cursor');
-  if (!pendiente && (await ajuste(env, 'hist_dia')) === hoy) return;
-  if (!pendiente) await guardarAjuste(env, 'hist_dia', hoy);
-  const primeraVez = !(await ajuste(env, 'hist_sync'));
+  const sync = JSON.parse((await ajuste(env, 'hist_sync')) || 'null');
+  const primeraVez = !sync || !sync.ordenes; // sin órdenes guardadas todavía: baja el año completo
+  if (!pendiente && !primeraVez && (await ajuste(env, 'hist_dia')) === hoy) return;
+  if (!pendiente && primeraVez && (await ajuste(env, 'hist_dia')) === hoy + ':vacio') return;
+  if (!pendiente) await guardarAjuste(env, 'hist_dia', primeraVez ? hoy + ':vacio' : hoy);
   const dias = primeraVez ? 365 : 60;
-  await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde: pendiente ? null : fechaEc(ahora() - dias * 24 * H), maxLlamadas: 4 });
+  await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde: pendiente ? null : fechaEc(ahora() - dias * 24 * H), maxLlamadas: 4, items: listaDe });
 }
 
 async function cron(c, env) {

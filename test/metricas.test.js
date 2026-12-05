@@ -173,7 +173,9 @@ test('el texto de Telegram y la página solo tienen números', async () => {
   assert.match(txt, /Tasa de entrega: 75 %/);
   assert.match(txt, /Antes del bot.*60 %/);
   assert.match(html, /name="viewport"/);
-  assert.match(html, /subió <b>29 puntos<\/b>/);
+  assert.match(html, /Semana contra semana/);
+  assert.match(html, /promedio de contraentrega sin confirmar/);
+  assert.match(txt, /Confirmados por WhatsApp:<\/b> 75 %/);
 });
 
 test('/panel pide la clave y deja entrar con la correcta', async () => {
@@ -197,4 +199,60 @@ test('/panel pide la clave y deja entrar con la correcta', async () => {
   assert.equal(ok.headers.get('cache-control'), 'no-store');
   const cookieFalsa = await servirPanel(new Request(base, { headers: { cookie: 'panel=' + 'a'.repeat(64) } }), env);
   assert.equal(cookieFalsa.status, 401);
+});
+
+test('compara confirmados contra sin confirmar, el promedio de contraentrega y semana contra semana', async () => {
+  const DB = d1Falsa();
+  const env = { DB };
+  await sembrar(DB);
+  // Despachados sin confirmar (el bot no logró confirmarlos): 1 entregado y 2 devueltos, en la semana anterior
+  for (const [id, estado] of [['s1', 'ENTREGADO'], ['s2', 'DEVUELTO'], ['s3', 'DEVUELTO']]) {
+    await DB.prepare(`INSERT INTO pedidos (id, estado, dropi_id, creado_en) VALUES (?, ?, ?, ?)`).bind(id, estado, 'd' + id, t('2026-11-27')).run();
+  }
+  const m = await calcular(env, { ahora: t('2026-12-05') });
+  assert.equal(m.confirmacion.confirmados.tasaEntrega, 0.75);
+  assert.equal(m.confirmacion.confirmados.cerradas, 4);
+  assert.equal(m.confirmacion.sinConfirmar.entregados, 1);
+  assert.equal(m.confirmacion.sinConfirmar.cerradas, 3);
+  assert.deepEqual(m.confirmacion.referencia, { min: 0.45, max: 0.65 });
+
+  // Semanas de 7 días hacia atrás desde el 5 de diciembre: 29 nov–5 dic, 22–28 nov, 15–21 nov...
+  assert.equal(m.semanas[0].desde, '2026-11-29');
+  assert.equal(m.semanas[0].hasta, '2026-12-05');
+  assert.equal(m.semanas[0].pedidos, 0);
+  assert.equal(m.semanas[1].desde, '2026-11-22');
+  assert.equal(m.semanas[1].pedidos, 3);
+  assert.equal(m.semanas[1].devueltos, 2);
+  assert.equal(m.semanas[2].pedidos, 8);
+  assert.equal(m.semanas[2].tasaEntrega, 0.75);
+  assert.equal(m.semanas.length, 5, 'no hay semanas antes del primer pedido');
+
+  // Con pocos datos (menos de 10 cerradas) el "sin bot" sale de Dropi antes del bot
+  assert.equal(m.referenciaDevolucion.fuente, 'Dropi antes del bot');
+});
+
+test('sin historial antes del bot, la referencia es el promedio de contraentrega sin confirmar', async () => {
+  const DB = d1Falsa();
+  const env = { DB };
+  await sembrar(DB);
+  await DB.prepare(`DELETE FROM dropi_hist WHERE fecha<'2026-11-06'`).run();
+  const m = await calcular(env, { ahora: t('2026-12-05') });
+  assert.equal(m.referenciaDevolucion.fuente, 'promedio de contraentrega sin confirmar');
+  assert.ok(Math.abs(m.referenciaDevolucion.tasa - 0.45) < 1e-9);
+  // 45 % × (4 cerradas + 2 canceladas a tiempo) = 2,7 → 3; volvió 1 → 2 evitadas
+  assert.equal(m.evitadas, 2);
+  assert.equal(m.ahorro, 11);
+  assert.ok(!/Antes del bot/.test(textoTelegram(m)));
+});
+
+test('si Dropi responde en un formato que no entiendo, guarda una muestra para revisar', async () => {
+  const DB = d1Falsa();
+  const env = { DB };
+  const r = await sincronizarHistorial(env, async () => ({ texto: 'formato raro' }), { desde: '2026-11-01', hasta: '2026-11-10' });
+  assert.equal(r.ordenes, 0);
+  assert.match(DB.db.prepare(`SELECT valor FROM ajustes WHERE clave='hist_muestra'`).get().valor, /formato raro/);
+  // Con el parser del worker (otro nombre de lista) sí las entiende
+  const r2 = await sincronizarHistorial(env, async () => ({ resultado: { lista: [{ id: 1, created_at: '2026-11-05T15:00:00Z', status: 'ENTREGADO' }] } }),
+    { desde: '2026-11-01', hasta: '2026-11-10', items: (x) => x.resultado.lista });
+  assert.equal(r2.ordenes, 1);
 });
