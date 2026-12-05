@@ -35,10 +35,12 @@ async function sembrar(DB) {
     ['a8', 'PENDIENTE', null, null, ''],
   ];
   for (const [id, estado, dropi, de, abono] of ped) {
-    await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, direccion, estado, dropi_id, dropi_estado, abono, creado_en, confirmado_en) VALUES (?, 'Clienta Prueba', '0990000000', 'Calle Falsa 123', ?, ?, ?, ?, ?, ?)`)
+    await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, direccion, estado, dropi_id, dropi_estado, abono, creado_en, confirmado_en) VALUES (?, 'Clienta Inventada', '0990000000', 'Calle Falsa 123', ?, ?, ?, ?, ?, ?)`)
       .bind(id, estado, dropi, de, abono, t('2026-11-20'), estado === 'PENDIENTE' ? null : t('2026-11-20', 13)).run();
   }
-  await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, estado, creado_en) VALUES ('chat1', 'Otra Prueba', '0990000001', 'CHAT', ?)`).bind(t('2026-11-21')).run();
+  await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, estado, creado_en) VALUES ('chat1', 'Otra Inventada', '0990000001', 'CHAT', ?)`).bind(t('2026-11-21')).run();
+  // a5 canceló ella (mensaje de cancelado); a6 la cancelaste tú
+  await DB.prepare(`INSERT INTO mensajes (pedido_id, sentido, tipo, texto, creado_en) VALUES ('a5', 'out', 'texto', 'Listo, Ana, queda cancelado y no te llegará nada.', ?)`).bind(t('2026-11-21')).run();
   // La novedad del a2 se salvó; la del a4 se perdió
   await DB.prepare(`INSERT INTO mensajes (pedido_id, sentido, tipo, texto, creado_en) VALUES ('a4', 'out', 'plantilla:novedad', '', ?)`).bind(t('2026-11-25')).run();
   await DB.prepare(`INSERT INTO mensajes (pedido_id, sentido, tipo, texto, creado_en) VALUES ('a1', 'out', 'plantilla:confirmar', '', ?)`).bind(t('2026-11-20')).run();
@@ -55,7 +57,7 @@ test('clasifica los estados de Dropi', () => {
   assert.equal(claseEstado(''), 'curso');
 });
 
-test('calcula el embudo, la comparación y el ahorro', async () => {
+test('calcula el embudo, la comparación y el ahorro real', async () => {
   const DB = d1Falsa();
   const env = { DB };
   await contar(env, 'video_enviado', 'a1');
@@ -67,17 +69,15 @@ test('calcula el embudo, la comparación y el ahorro', async () => {
   assert.equal(m.embudo.despachados, 6);
   assert.equal(m.embudo.entregados, 3);
   assert.equal(m.embudo.devueltos, 1);
-  assert.equal(m.embudo.cancelados_a_tiempo, 2);
   assert.equal(m.embudo.tasaEntrega, 0.75);
+  // a5 confirmó y canceló ella antes de salir; a6 la canceló el dueño (no cuenta como a tiempo)
+  assert.equal(m.embudo.cancelados_a_tiempo, 1);
+  assert.equal(m.embudo.cancelados_por_mi, 1);
 
-  assert.equal(m.antes.tasaEntrega, 0.6);
-  assert.equal(m.antes.cerradas, 10);
-  assert.equal(m.con.entregado, 8);
-  assert.equal(m.con.devuelto, 1);
-
-  // 40 % de devolución antes × (4 cerradas + 2 canceladas a tiempo) = 2,4 → 2; volvió 1 → evitada 1
-  assert.equal(m.evitadas, 1);
-  assert.equal(m.ahorro, 5.5);
+  // Ahorro real: 1 novedad salvada (a2) + 1 cancelación a tiempo (a5) + 0 duplicados, × $5,50
+  assert.equal(m.evitadas, 2);
+  assert.equal(m.ahorro, 11);
+  assert.equal(m.comoSeCalcula, '(1 novedades salvadas + 1 cancelaciones a tiempo + 0 duplicados evitados) × $5,50 de flete');
 
   assert.deepEqual(m.novedades, { total: 2, salvadas: 1, perdidas: 1, abiertas: 0 });
   assert.equal(m.contadores.abono, 1);
@@ -171,7 +171,6 @@ test('el texto de Telegram y la página solo tienen números', async () => {
     assert.ok(!/Clienta|Prueba|0990000000|Calle Falsa/.test(s), 'no sale ningún dato de clienta');
   }
   assert.match(txt, /Tasa de entrega: 75 %/);
-  assert.match(txt, /Antes del bot.*60 %/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /Semana contra semana/);
   assert.match(html, /promedio de contraentrega sin confirmar/);
@@ -205,9 +204,10 @@ test('compara confirmados contra sin confirmar, el promedio de contraentrega y s
   const DB = d1Falsa();
   const env = { DB };
   await sembrar(DB);
-  // Despachados sin confirmar (el bot no logró confirmarlos): 1 entregado y 2 devueltos, en la semana anterior
+  // Despachados sin confirmar: 1 entregado y 2 devueltos, cerrados la semana del 22 al 28 de noviembre
   for (const [id, estado] of [['s1', 'ENTREGADO'], ['s2', 'DEVUELTO'], ['s3', 'DEVUELTO']]) {
-    await DB.prepare(`INSERT INTO pedidos (id, estado, dropi_id, creado_en) VALUES (?, ?, ?, ?)`).bind(id, estado, 'd' + id, t('2026-11-27')).run();
+    await DB.prepare(`INSERT INTO pedidos (id, nombre, estado, dropi_id, creado_en) VALUES (?, 'Clienta Inventada', ?, ?, ?)`).bind(id, estado, 'd' + id, t('2026-11-12')).run();
+    await DB.prepare(`INSERT INTO cierres (pedido_id, estado, t) VALUES (?, ?, ?)`).bind(id, estado, t('2026-11-27')).run();
   }
   const m = await calcular(env, { ahora: t('2026-12-05') });
   assert.equal(m.confirmacion.confirmados.tasaEntrega, 0.75);
@@ -216,33 +216,62 @@ test('compara confirmados contra sin confirmar, el promedio de contraentrega y s
   assert.equal(m.confirmacion.sinConfirmar.cerradas, 3);
   assert.deepEqual(m.confirmacion.referencia, { min: 0.45, max: 0.65 });
 
-  // Semanas de 7 días hacia atrás desde el 5 de diciembre: 29 nov–5 dic, 22–28 nov, 15–21 nov...
+  // Semanas de 7 días hacia atrás desde el 5 de diciembre. Entregas y devoluciones caen en la semana en que pasaron,
+  // aunque el pedido sea de antes (los s1..s3 son del 12 de noviembre y se cerraron el 27).
   assert.equal(m.semanas[0].desde, '2026-11-29');
   assert.equal(m.semanas[0].hasta, '2026-12-05');
-  assert.equal(m.semanas[0].pedidos, 0);
   assert.equal(m.semanas[1].desde, '2026-11-22');
-  assert.equal(m.semanas[1].pedidos, 3);
+  assert.equal(m.semanas[1].pedidos, 0);
+  assert.equal(m.semanas[1].entregados, 1);
   assert.equal(m.semanas[1].devueltos, 2);
   assert.equal(m.semanas[2].pedidos, 8);
-  assert.equal(m.semanas[2].tasaEntrega, 0.75);
   assert.equal(m.semanas.length, 5, 'no hay semanas antes del primer pedido');
-
-  // Con pocos datos (menos de 10 cerradas) el "sin bot" sale de Dropi antes del bot
-  assert.equal(m.referenciaDevolucion.fuente, 'Dropi antes del bot');
 });
 
-test('sin historial antes del bot, la referencia es el promedio de contraentrega sin confirmar', async () => {
+test('una novedad que terminó entregada cuenta como salvada aunque la hayas solucionado a mano en Dropi', async () => {
   const DB = d1Falsa();
   const env = { DB };
   await sembrar(DB);
-  await DB.prepare(`DELETE FROM dropi_hist WHERE fecha<'2026-11-06'`).run();
+  // a3 no tuvo mensajes de novedad del bot, pero su historial en Dropi dice que pasó por NOVEDAD
+  await DB.prepare(`INSERT INTO ajustes (clave, valor) VALUES ('tuvo_novedad:a3', '1')`).run();
   const m = await calcular(env, { ahora: t('2026-12-05') });
-  assert.equal(m.referenciaDevolucion.fuente, 'promedio de contraentrega sin confirmar');
-  assert.ok(Math.abs(m.referenciaDevolucion.tasa - 0.45) < 1e-9);
-  // 45 % × (4 cerradas + 2 canceladas a tiempo) = 2,7 → 3; volvió 1 → 2 evitadas
-  assert.equal(m.evitadas, 2);
-  assert.equal(m.ahorro, 11);
-  assert.ok(!/Antes del bot/.test(textoTelegram(m)));
+  assert.equal(m.novedades.salvadas, 2);
+  assert.equal(m.evitadas, 3);
+});
+
+test('no cuentan los pedidos de prueba: por número, por nombre o por mi teléfono', async () => {
+  const DB = d1Falsa();
+  await sembrar(DB);
+  const mas = [['x37', 37, 'Clienta Inventada', '0990000000'], ['x38', 38, 'Clienta Inventada', '0990000000'], ['x1', 61, 'PRUEBA bot', '0990000000'], ['x2', 62, 'Clienta Inventada', '593980000000']];
+  for (const [id, num, nombre, tel] of mas) {
+    await DB.prepare(`INSERT INTO pedidos (id, num, nombre, telefono, estado, confirmado_en, dropi_id, creado_en) VALUES (?, ?, ?, ?, 'ENTREGADO', ?, 'd', ?)`).bind(id, num, nombre, tel, t('2026-11-20'), t('2026-11-20')).run();
+  }
+  await DB.prepare(`INSERT INTO ajustes (clave, valor) VALUES ('metricas_excluir', '37,38')`).run();
+  const m = await calcular({ DB, MI_WHATSAPP: '593980000000' }, { ahora: t('2026-12-05') });
+  assert.equal(m.embudo.pedidos, 8);
+  assert.equal(m.embudo.entregados, 3);
+});
+
+test('las que nunca contestaron y las que frenó la huella van aparte de las cancelaciones a tiempo', async () => {
+  const DB = d1Falsa();
+  await asegurarTablas({ DB });
+  await DB.prepare(`INSERT INTO ajustes (clave, valor) VALUES ('bot_desde', '2026-11-06')`).run();
+  const filas = [
+    ['n1', 'CANCELADO', null, ''], // nunca contestó
+    ['n2', 'SIN_RESPUESTA', null, ''], // nunca contestó
+    ['h1', 'CANCELADO', t('2026-11-20'), 'ABONO_OBLIGATORIO:1'], // la frenó la huella
+    ['c1', 'CANCELADO', t('2026-11-20'), ''], // confirmó y canceló ella
+  ];
+  for (const [id, estado, conf, aviso] of filas) {
+    await DB.prepare(`INSERT INTO pedidos (id, nombre, estado, confirmado_en, ultimo_aviso, creado_en) VALUES (?, 'Clienta Inventada', ?, ?, ?, ?)`).bind(id, estado, conf, aviso, t('2026-11-20')).run();
+  }
+  await DB.prepare(`INSERT INTO mensajes (pedido_id, sentido, tipo, texto, creado_en) VALUES ('c1', 'out', 'texto', 'Listo, Ana, queda cancelado y no te llegará nada.', ?)`).bind(t('2026-11-21')).run();
+  const m = await calcular({ DB }, { ahora: t('2026-12-05') });
+  assert.equal(m.embudo.cancelados_a_tiempo, 1);
+  assert.equal(m.embudo.nunca_contestaron, 2);
+  assert.equal(m.embudo.frenados_huella, 1);
+  const txt = textoTelegram(m);
+  assert.match(txt, /Nunca contestaron: 2 · frenados por la huella: 1/);
 });
 
 test('si Dropi responde en un formato que no entiendo, guarda una muestra para revisar', async () => {
@@ -255,4 +284,26 @@ test('si Dropi responde en un formato que no entiendo, guarda una muestra para r
   const r2 = await sincronizarHistorial(env, async () => ({ resultado: { lista: [{ id: 1, created_at: '2026-11-05T15:00:00Z', status: 'ENTREGADO' }] } }),
     { desde: '2026-11-01', hasta: '2026-11-10', items: (x) => x.resultado.lista });
   assert.equal(r2.ordenes, 1);
+});
+
+test('lee del historial de Dropi si tuvo novedad y la fecha real de entrega', async () => {
+  const { leerHistorial, sincronizarPedidos } = await import('../metricas.js');
+  const orden = (estados) => ({ isSuccess: true, objects: { id: 1, name: 'X', history: estados.map(([status, created_at]) => ({ id: 9, status, created_at, user: { name: 'X' } })) } });
+  const h = leerHistorial(orden([['PENDIENTE', '2026-11-18T16:26:42'], ['NOVEDAD', '2026-11-21T10:00:00'], ['NOVEDAD SOLUCIONADA', '2026-11-21T15:00:00'], ['ENTREGADO', '2026-11-23T11:30:00']]));
+  assert.equal(h.tuvoNovedad, true);
+  assert.equal(h.cierre.estado, 'ENTREGADO');
+  assert.equal(new Date(h.cierre.t).toISOString(), '2026-11-23T16:30:00.000Z', 'hora de Ecuador');
+  assert.equal(leerHistorial(orden([['PENDIENTE', '2026-11-18T16:26:42'], ['DEVOLUCION', '2026-11-30T09:00:00']])).cierre.estado, 'DEVUELTO');
+  assert.equal(leerHistorial({ objects: {} }).leido, false);
+
+  const DB = d1Falsa();
+  await sembrar(DB);
+  const leidas = [];
+  const r = await sincronizarPedidos({ DB }, async (id) => { leidas.push(id); return id === '902' ? orden([['NOVEDAD', '2026-11-21T10:00:00'], ['ENTREGADO', '2026-11-28T11:00:00']]) : orden([['ENTREGADO', '2026-11-22T11:00:00']]); });
+  assert.deepEqual(leidas.sort(), ['901', '902', '903', '904'], 'solo las cerradas');
+  assert.equal(r.novedades, 1);
+  assert.equal(DB.db.prepare(`SELECT valor FROM ajustes WHERE clave='tuvo_novedad:a2'`).get().valor, '1');
+  assert.equal(new Date(DB.db.prepare(`SELECT t FROM cierres WHERE pedido_id='a2'`).get().t).toISOString(), '2026-11-28T16:00:00.000Z');
+  const r2 = await sincronizarPedidos({ DB }, async () => { throw new Error('no debería volver a leer'); });
+  assert.equal(r2.leidas, 0, 'las ya leídas no se vuelven a pedir');
 });

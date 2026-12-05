@@ -1,4 +1,4 @@
-import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc, contar } from './metricas.js';
+import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, sincronizarPedidos, registrarCierre, fechaEc, contar } from './metricas.js';
 import { calcularDescuento, revisarComprobante, PROMPT_COMPROBANTE, comandoAbono } from './abono.js';
 import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
@@ -1583,6 +1583,7 @@ async function ponerEstado(c, env, p, estado, extra) {
   Object.assign(p, campos);
   await renombrar(c, env, p);
   if (estado === 'CONFIRMADO' && antes !== 'CONFIRMADO') await capiEvento(c, env, p, 'Purchase');
+  if (estado !== antes && ['ENTREGADO', 'DEVUELTO'].includes(estado)) { try { await registrarCierre(env, p.id, estado, ahora()); } catch (_) {} }
   if (estado !== antes && estado !== 'NOVEDAD') {
     try {
       const fin = await alCambiarEstado(env, p.id, estado);
@@ -5736,6 +5737,7 @@ async function dropiDespachar(c, env, p, forzado) {
       else if (huella.sinDatos) await linea(c, env, p, `🧾 Huella del comprador: sin registro en Dropi.`);
       else await linea(c, env, p, `🧾 Huella del comprador: ${esc(huella.tipo || '-')} · ${esc(huella.riesgo || '-')} · entrega ${huella.entrega}% · devolución ${huella.devolucion}%`);
       if (huella.malo && !['PAGADO', 'COMPROBANTE'].includes(p.abono)) {
+        await guardarAjuste(env, 'huella_frenada:' + p.id, '1');
         await soltar();
         await guardarMarca(env, p, 'NO_DESPACHO:' + ahora());
         await linea(c, env, p, `⚠️ Casi todos sus pedidos anteriores se devolvieron. No la despacho sola. Decide: pedir abono, llamarla, o crearla igual.`, { reply_markup: { inline_keyboard: [[{ text: '🧾 Crear orden igual', callback_data: `despachar:${p.id}` }, { text: '❌ Cancelar', callback_data: `cancelar:${p.id}` }]] } });
@@ -6190,18 +6192,23 @@ async function dropiLatido(c, env) {
 
 // /metricas → resumen. /metricas sync [YYYY-MM-DD] → baja el histórico de Dropi. /metricas desde YYYY-MM-DD → fija el día en que arrancó el bot.
 async function comandoMetricas(c, env, texto) {
-  const [, sub, arg] = String(texto || '').trim().split(/\s+/);
+  const [, sub, ...args] = String(texto || '').trim().split(/\s+/);
+  const arg = args[0];
   if (sub === 'desde' && /^\d{4}-\d{2}-\d{2}$/.test(arg || '')) {
     await guardarAjuste(env, 'bot_desde', arg);
-    return `Listo: cuento "con el bot" desde el ${arg}. Lo de antes sale del histórico de Dropi.`;
+    return `Listo: cuento "con el bot" desde el ${arg}.`;
+  }
+  if (sub === 'excluir') {
+    const nums = args.join(' ').split(/[^\d]+/).filter(Boolean);
+    if (nums.length) await guardarAjuste(env, 'metricas_excluir', nums.join(','));
+    return `Pedidos de prueba que no cuentan: ${esc((await ajuste(env, 'metricas_excluir')) || 'ninguno')}. Tampoco cuentan los que tienen "prueba" o "test" en el nombre ni los de tu número.`;
   }
   if (sub === 'sync') {
-    const desde = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : (await ajuste(env, 'hist_cursor')) ? null : fechaEc(ahora() - 365 * 24 * H);
     try {
-      const r = await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde, maxLlamadas: 20, items: listaDe });
-      return `Histórico de Dropi: ${r.ordenes} órdenes guardadas.${r.hecho ? '' : ' Falta una parte: vuelve a mandar /metricas sync (o se completa solo en el cron).'}`;
+      const r = await sincronizarPedidos(env, (id) => dropiLeerOrden(c, env, id), { max: 15 });
+      return `Leí ${r.leidas} órdenes cerradas en Dropi: ${r.cierres} con fecha de entrega o devolución, ${r.novedades} pasaron por una novedad.${r.sinHistorial ? ` ${r.sinHistorial} vinieron sin historial.` : ''}${r.pendientes ? ` Faltan ${r.pendientes}: manda /metricas sync otra vez (o se completan solas en el cron).` : ''}`;
     } catch (e) {
-      return `No pude bajar el histórico de Dropi: ${esc(String(e.message || e).slice(0, 200))}`;
+      return `No pude leer Dropi: ${esc(String(e.message || e).slice(0, 200))}`;
     }
   }
   return textoTelegram(await calcular(env));
@@ -6325,17 +6332,12 @@ async function mandarVideo(c, env, p, escribioRecien) {
   }
 }
 
+// Cada vuelta del cron lee de Dropi unas pocas órdenes ya cerradas que todavía no tienen su historial
+// (fecha real de entrega o devolución y si tuvo novedad). list_orders del MCP no ve las órdenes que crea
+// la tienda con DROPI_TOKEN, así que se lee orden por orden con get_order.
 async function cronHistorial(c, env) {
-  if (!(await ajuste(env, 'dropi_tokens'))) return;
-  const hoy = fechaEc(ahora());
-  const pendiente = await ajuste(env, 'hist_cursor');
-  const sync = JSON.parse((await ajuste(env, 'hist_sync')) || 'null');
-  const primeraVez = !sync || !sync.ordenes; // sin órdenes guardadas todavía: baja el año completo
-  if (!pendiente && !primeraVez && (await ajuste(env, 'hist_dia')) === hoy) return;
-  if (!pendiente && primeraVez && (await ajuste(env, 'hist_dia')) === hoy + ':vacio') return;
-  if (!pendiente) await guardarAjuste(env, 'hist_dia', primeraVez ? hoy + ':vacio' : hoy);
-  const dias = primeraVez ? 365 : 60;
-  await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde: pendiente ? null : fechaEc(ahora() - dias * 24 * H), maxLlamadas: 4, items: listaDe });
+  if (!(await ajuste(env, 'dropi_tokens')) && !c.DROPI_TOKEN) return;
+  await sincronizarPedidos(env, (id) => dropiLeerOrden(c, env, id), { max: 3 });
 }
 
 async function cron(c, env) {

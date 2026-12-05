@@ -43,7 +43,7 @@ test('/metricas en Telegram responde con números', async () => {
   const { llamadas, fetchFalso } = redFalsa();
   mock.method(globalThis, 'fetch', fetchFalso);
   const DB = d1Falsa();
-  await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, estado, creado_en, confirmado_en) VALUES ('x1', 'Clienta Prueba', '0990000000', 'ENTREGADO', ?, ?)`).bind(Date.now() - 3600e3, Date.now() - 3000e3).run();
+  await DB.prepare(`INSERT INTO pedidos (id, nombre, telefono, estado, creado_en, confirmado_en) VALUES ('x1', 'Clienta Inventada', '0990000000', 'ENTREGADO', ?, ?)`).bind(Date.now() - 3600e3, Date.now() - 3000e3).run();
   const ctx = ctxFalso();
   const upd = { update_id: 1, message: { message_id: 5, from: { id: 111, is_bot: false }, chat: { id: -100, type: 'private' }, text: '/metricas' } };
   const r = await worker.fetch(new Request('https://bot.test/webhook/telegram', { method: 'POST', headers: { 'x-telegram-bot-api-secret-token': 'secreto-falso', 'content-type': 'application/json' }, body: JSON.stringify(upd) }), ENV(DB), ctx);
