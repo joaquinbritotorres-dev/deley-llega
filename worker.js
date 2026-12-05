@@ -1,4 +1,5 @@
 import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc, contar } from './metricas.js';
+import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
 import { telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
 
@@ -243,6 +244,10 @@ const RESPUESTAS = {
     `¡Listo, ${n}! Lo enviamos a la oficina y te avisamos por aquí cuando llegue para que lo retires 💖`,
   oficina_no: (n) =>
     `Entiendo, ${n}. Déjame revisar si hay otra forma de hacértelo llegar y te escribo por aquí.`,
+  nov_retira: (n) =>
+    `¡Listo, ${n}! Avisamos que lo retiras en la oficina. Llévate tu cédula y el dinero en efectivo 💖`,
+  nov_domicilio: (n, dir) =>
+    `¡Listo, ${n}! Pedimos que te lo lleven a ${dir}. Si la dirección cambió, escríbemela aquí.`,
   calle_ok: (n) =>
     `¡Listo, ${n}! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar.`,
   comprobante_revisar: (n) =>
@@ -1538,6 +1543,12 @@ async function ponerEstado(c, env, p, estado, extra) {
   Object.assign(p, campos);
   await renombrar(c, env, p);
   if (estado === 'CONFIRMADO' && antes !== 'CONFIRMADO') await capiEvento(c, env, p, 'Purchase');
+  if (estado !== antes && estado !== 'NOVEDAD') {
+    try {
+      const fin = await alCambiarEstado(env, p.id, estado);
+      if (fin === 'salvada') await contar(env, 'novedad_salvada', p.id, 1, p.id);
+    } catch (_) {}
+  }
 }
 
 // API de conversiones de Meta para WhatsApp: cuando una clienta que llegó por un anuncio de WhatsApp arma su pedido
@@ -2600,6 +2611,24 @@ async function accionCliente(payload, c, env, p) {
       await hoja(c, env, p, { nota: 'Hoy no puede recibir' });
       await urgente(c, env, p, 'hoy no puede recibir el paquete');
       return waTexto(c, env, p, RESPUESTAS.reparto_no(n));
+    case 'NOV_RETIRA':
+    case 'NOV_DOMICILIO':
+    case 'NOV_OTRO_DIA': {
+      if (p.estado !== 'NOVEDAD') return waTexto(c, env, p, RESPUESTAS.gracias(n));
+      const tipoBoton = String(payload).toUpperCase();
+      if (tipoBoton === 'NOV_OTRO_DIA') {
+        await pedirReintento(c, env, p);
+        await urgente(c, env, p, 'puede recibir otro día: soluciona la novedad en Dropi');
+        return waTexto(c, env, p, RESPUESTAS.novedad_si(n, totalPagar(c, p)));
+      }
+      const previa = sinProductos(await propuestaGuardada(env, p)) || {};
+      const x = tipoBoton === 'NOV_RETIRA'
+        ? { ...previa, otro: 'Cliente retira en oficina' }
+        : { ...previa, direccion: previa.direccion || p.direccion, otro: 'Entregar a domicilio' };
+      await avisarCambioDropi(c, env, p, x, tipoBoton === 'NOV_RETIRA' ? `🏢 Dice que lo retira en la oficina{guia}. Soluciona la novedad en Dropi{orden}:` : `🏠 Quiere que se lo lleven a la casa{guia}. Soluciona la novedad en Dropi{orden}:`);
+      await urgente(c, env, p, 'respondió a la novedad: soluciónala en Dropi');
+      return waTexto(c, env, p, tipoBoton === 'NOV_RETIRA' ? RESPUESTAS.nov_retira(n) : RESPUESTAS.nov_domicilio(n, x.direccion || 'tu dirección'));
+    }
     case 'NOVEDAD_SI':
       if (p.estado !== 'NOVEDAD') {
         await linea(c, env, p, `ℹ️ Tocó «Sí, mañana» de un aviso anterior; el pedido está ${esc(p.estado.toLowerCase())}.`);
@@ -3421,6 +3450,18 @@ async function soltarCambioDropi(c, env, p, previa) {
   await borrarPropuesta(env, p);
 }
 
+// Solución, nombre exacto de la orden (con tildes), dirección y celular, listos para pegar en Dropi
+async function bloqueDropiNovedad(env, p, x) {
+  const nov = await env.DB.prepare(`SELECT tipo FROM novedades WHERE pedido_id=? ORDER BY inicio DESC LIMIT 1`).bind(p.id).first().catch(() => null);
+  const tel = (x && x.telefono && telefonoEc(x.telefono)) || telefonoEc(p.telefono);
+  return textoParaDropi({
+    solucion: x && x.otro, tipo: nov && nov.tipo,
+    nombre: (await ajuste(env, 'dropi_nombre:' + p.id)) || p.nombre,
+    direccion: (x && x.direccion) || p.direccion, ciudad: (x && x.ciudad) || p.ciudad,
+    celular: tel ? tel.local : '',
+  });
+}
+
 async function avisarCambioDropi(c, env, p, x, titulo) {
   await quitarBotonCambio(c, env, p, x);
   x._v = Math.max(Number(x._v) || 0, Number(await ajuste(env, 'cambio_v:' + p.id)) || 0) + 1;
@@ -3441,7 +3482,8 @@ async function avisarCambioDropi(c, env, p, x, titulo) {
     x.sin_precio && p.dropi_id ? `Como cambia la cantidad, cuando lo hagas escribe aquí <code>/total VALOR</code> con el total del pedido.` : '',
     'Cuando esté hecho, toca el botón y yo le aviso a ella.',
   ].filter(Boolean).join('\n');
-  const r = await linea(c, env, p, `${que}\n${copiable(x)}\n${pie}`, {
+  const paraDropi = p.estado === 'NOVEDAD' ? '\n\n' + (await bloqueDropiNovedad(env, p, x)) : '';
+  const r = await linea(c, env, p, `${que}\n${copiable(x)}${paraDropi}\n${pie}`, {
     reply_markup: { inline_keyboard: [[{ text: '✅ Ya lo cambié en Dropi', callback_data: `cambio_hecho:${p.id}:${x._v}` }]] },
   });
   x._msg = r && r.ok && r.result ? r.result.message_id : null;
@@ -3732,6 +3774,13 @@ async function tgAccion(q, c, env, accion, version, p, responder) {
   const n = p.primer_nombre;
   const quitarBotones = async () => { try { await tg(c, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch (_) {} };
   switch (accion) {
+    case 'nov_ok': {
+      await quitarBotones();
+      const hecho = await resolverNovedad(env, p.id);
+      await cancelarProgramados(env, p.id, ['novedad_recordar']);
+      if (hecho) await linea(c, env, p, `✅ Marcaste la novedad como solucionada en Dropi. El guardián deja de avisar.`);
+      return responder(hecho ? 'Listo, novedad solucionada.' : 'Esa novedad ya no estaba abierta.');
+    }
     case 'bot_on': {
       await quitarBotones();
       if (!marcaTiempo(p, 'PAUSA')) return responder('El bot ya estaba respondiendo.');
@@ -3844,7 +3893,7 @@ async function tgAccion(q, c, env, accion, version, p, responder) {
         await hoja(c, env, p, { nota: `Cambiado en Dropi: ${x.otro}` });
       }
       const paraElla = resumenPropuesta({ ...hecho, otro: undefined }, true);
-      if (p.estado === 'NOVEDAD') await cancelarProgramados(env, p.id, ['novedad_recordar']);
+      if (p.estado === 'NOVEDAD') { await cancelarProgramados(env, p.id, ['novedad_recordar']); await resolverNovedad(env, p.id); }
       await waAvisoDeTi(c, env, p, enCamino(p) ? RESPUESTAS.cambio_registrado(n, paraElla) : RESPUESTAS.cambio_hecho(n, paraElla));
       if (x.sin_precio) {
         await linea(c, env, p, `💵 Falta el total: escribe aquí <code>/total VALOR</code> con lo que ella paga ahora por ${esc(nombrePaquete(x.sin_precio))} (por ejemplo /total 120) y yo le aviso.`);
@@ -4396,6 +4445,12 @@ async function cambioEstado(d, c, env) {
       if (!motivo) motivo = 'hubo un problema con la entrega';
       await quitarMarca(env, p, 'NOVEDAD_ESPERA');
       await linea(c, env, p, `⚠️ Novedad: ${esc(motivo)}`); await canalNovedades(c, env, p, motivo);
+      if (tipoNovedad(motivo) === 'devolucion') {
+        await linea(c, env, p, `↩️ Dropi ya tiene la devolución creada: esta novedad no se puede salvar. No le insisto a ella.`);
+        break;
+      }
+      const nov = await abrirNovedad(env, p.id, motivo);
+      if (nov.nueva) await linea(c, env, p, `⏱ Guardián: tienes hasta las ${horaDobleTg(nov.inicio + 4 * H)} para solucionarla (te aviso a las 2 h y a las 3 h).`, { reply_markup: { inline_keyboard: [[{ text: '✅ Ya la solucioné en Dropi', callback_data: `nov_ok:${p.id}` }]] } });
       await cancelarProgramados(env, p.id, ['novedad_recordar']);
       await programar(env, p, 'novedad_recordar', ahora() + 20 * H, { motivo });
       const solucion = sinProductos(await propuestaGuardada(env, p));
@@ -4408,7 +4463,12 @@ async function cambioEstado(d, c, env) {
         await alerta(c, env, p, `⚠️ Novedad en la entrega de ${esc(nombreCorto(p.nombre))}${p.num ? ' (#' + p.num + ')' : ''}: ${esc(motivo)}. Ella ya te había pasado el dato nuevo: en su tema está listo para pegar en Dropi.`, true);
         break;
       }
-      await avisoEnvio(c, env, p, 'novedad', [n, motivo], marca);
+      const pregunta = preguntaPorTipo(nov.tipo, n, { transportadora: cap(p.transportadora || ''), ciudad: cap(p.ciudad || '') });
+      if (pregunta && p.telefono && ventanaAbierta(p) && dentroHorario(c)) {
+        const r = pregunta.botones ? await waBotones(c, env, p, pregunta.texto, pregunta.botones) : await waTexto(c, env, p, pregunta.texto);
+        if (r && r.ok) await guardarMarca(env, p, marca);
+        else await avisoEnvio(c, env, p, 'novedad', [n, motivo], marca);
+      } else await avisoEnvio(c, env, p, 'novedad', [n, motivo], marca);
       if (d.origen === 'dropi') await alerta(c, env, p, `⚠️ Novedad en la entrega de ${esc(nombreCorto(p.nombre))}${p.num ? ' (#' + p.num + ')' : ''}: ${esc(motivo)}. Le pregunto a ella qué hacemos; tú la resuelves en Dropi cuando responda.`, true);
       break;
     }
@@ -5755,6 +5815,8 @@ async function dropiRevisarTodo(c, env) {
       if (JSON.parse(falla).avisado) await linea(c, env, p, `✅ Ya puedo leer la orden en Dropi otra vez.`);
     }
     const estadoD = estadoDeOrden(r);
+    const nombreDropi = nombreDeOrden(r);
+    if (nombreDropi && !(await ajuste(env, 'dropi_nombre:' + p.id))) await guardarAjuste(env, 'dropi_nombre:' + p.id, nombreDropi);
     const guia = guiaDeOrden(r);
     const transp = transportadoraDeOrden(r);
     const motivo = motivoDeOrden(r);
@@ -5985,6 +6047,36 @@ async function comandoMetricas(c, env, texto) {
 
 // Una vez al día refresca los últimos 60 días del histórico de Dropi (para que el panel tenga los estados al día),
 // y si quedó una bajada a medias, la sigue.
+function horaDobleTg(ts) {
+  const f = (off) => new Date(ts + off * H).toISOString().slice(11, 16);
+  return `${f(-5)} de Ecuador (${f(8)} en China)`;
+}
+
+// Cada vuelta del cron: las novedades abiertas que cumplen 2 h, 3 h o el límite de 4 h sin solución avisan una sola vez cada una.
+async function guardianNovedades(c, env) {
+  for (const n of await alertasPendientes(env)) {
+    const p = await pedidoPorId(env, n.pedido_id);
+    if (!p || p.estado !== 'NOVEDAD') { await resolverNovedad(env, n.pedido_id); continue; }
+    const x = await propuestaGuardada(env, p);
+    const listo = x ? `\nElla ya respondió.\n\n${await bloqueDropiNovedad(env, p, x)}` : `\nElla todavía no responde. Llámala al <code>${esc(telBonito(p.telefono) || p.telefono_original || '')}</code>.\n\n${await bloqueDropiNovedad(env, p, null)}`;
+    await linea(c, env, p, textoAlerta(n, { ...p, num: p.num }, ahora()) + listo, { reply_markup: { inline_keyboard: [[{ text: '✅ Ya la solucioné en Dropi', callback_data: `nov_ok:${p.id}` }]] } });
+    await alerta(c, env, p, textoAlerta(n, p, ahora()), true);
+    await contar(env, 'alerta_guardian', p.id);
+  }
+}
+
+// Resumen de la mañana de Joaquín (8:00 en China, que es la noche anterior en Ecuador): primero las novedades que vencen.
+async function resumenManana(c, env) {
+  const china = new Date(ahora() + 8 * H);
+  const hora = Number((await ajuste(env, 'resumen_hora')) || 8);
+  const dia = china.toISOString().slice(0, 10);
+  if (china.getUTCHours() < hora || (await ajuste(env, 'resumen_dia')) === dia) return;
+  await guardarAjuste(env, 'resumen_dia', dia);
+  const lista = await abiertas(env);
+  for (const n of lista) { const p = await pedidoPorId(env, n.pedido_id); n.num = p && p.num; }
+  await avisarAdmin(c, `☀️ <b>Buenos días</b>\n\n${textoResumenNovedades(lista, ahora())}\n\n${await resumen(env)}`);
+}
+
 async function cronHistorial(c, env) {
   if (!(await ajuste(env, 'dropi_tokens'))) return;
   const hoy = fechaEc(ahora());
@@ -6155,6 +6247,8 @@ async function cron(c, env) {
   await env.DB.prepare('DELETE FROM vistos WHERE creado_en<?').bind(t - 7 * 24 * H).run();
   const dropi = await seguro(() => dropiRevisarTodo(c, env), c, env, 'seguimiento en Dropi');
   const latido = c.red <= 40 ? await seguro(() => dropiLatido(c, env), c, env, 'chequeo de Dropi') : null;
+  try { await guardianNovedades(c, env); } catch (e) { await guardarAjuste(env, 'guardian_error', fmtFecha(t) + ' ' + String(e.message || e).slice(0, 200)); }
+  try { await resumenManana(c, env); } catch (e) { await guardarAjuste(env, 'resumen_error', fmtFecha(t) + ' ' + String(e.message || e).slice(0, 200)); }
   if (c.red <= 36) {
     try { await cronHistorial(c, env); } catch (e) { await guardarAjuste(env, 'hist_error', fmtFecha(t) + ' ' + String(e.message || e).slice(0, 200)); }
   }
