@@ -1,3 +1,5 @@
+import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc } from './metricas.js';
+
 const PLANTILLAS = {
   proveedor: {
     nombre: 'okaa_proveedor_despacho',
@@ -488,6 +490,7 @@ export default {
     }
     if (p === '/gotas' || p.startsWith('/gotas/')) return gotasServir(req, env, ctx, p);
     if (p === '/cepillo' && req.method === 'GET') return paginaServir(req, env, ctx, '/cepillo');
+    if (p === '/panel') return servirPanel(req, env);
     c.origen = url.origin;
     try {
       await ycCargar(c, env);
@@ -619,6 +622,7 @@ function conf(env) {
   c.ycloud = !!c.YCLOUD_KEY;
   c.dropiAuto = /^(si|sí|yes|true|1)$/i.test(c.DROPI_AUTO) && !!c.DROPI_PRODUCTO_ID;
   c.red = 0;
+  Object.defineProperty(c, 'env', { value: env, enumerable: false }); // para guardar el uso de la IA
   c.productos = armarProductos(c);
   aplicarProducto(c, c.PRODUCTO_NUEVO);
   return c;
@@ -3433,6 +3437,7 @@ async function tgWebhook(upd, c, env) {
   }
   if (cmd === '/ycloud' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await ycPreparar(c, env, texto.split(/\s+/)[1]), parse_mode: 'HTML' });
   if (cmd === '/novedades' && esAdmin) return canalNovedades(c, env, null, ''); if (cmd === '/resumen' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await resumen(env), parse_mode: 'HTML' });
+  if (cmd === '/metricas' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoMetricas(c, env, texto), parse_mode: 'HTML' });
   if (cmd === '/dropi' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await dropiResumenTexto(c, env), parse_mode: 'HTML' });
   if (cmd === '/cerrar' && esAdmin && m.message_thread_id) {
     const p = await pedidoPorTopico(env, m.message_thread_id);
@@ -3442,7 +3447,7 @@ async function tgWebhook(upd, c, env) {
 
   if (!grupo || String(m.chat.id) !== String(grupo) || !m.message_thread_id) {
     if (esAdmin && m.chat.type === 'private' && texto && !texto.startsWith('/')) {
-      return tg(c, 'sendMessage', { chat_id: m.chat.id, text: 'Para escribirle a una clienta, hazlo dentro de su tema en el grupo. Comandos: /resumen, /id, /vincular (en el grupo).' });
+      return tg(c, 'sendMessage', { chat_id: m.chat.id, text: 'Para escribirle a una clienta, hazlo dentro de su tema en el grupo. Comandos: /resumen, /metricas, /id, /vincular (en el grupo).' });
     }
     return;
   }
@@ -3733,6 +3738,7 @@ async function llamarLLM(c, cuerpo, op = {}) {
       const texto = await r.text();
       let j = {};
       try { j = JSON.parse(texto); } catch (_) {}
+      if (r.ok && j.usage) await guardarUsoIA(c.env, j.model || b.model, j.usage).catch(() => {});
       return { ok: r.ok, status: r.status, j, texto };
     } catch (e) {
       throw new Error(corte.signal.aborted ? `tardó más de ${Math.round(limite / 1000)} segundos` : (e && e.message) || String(e));
@@ -5762,6 +5768,38 @@ async function dropiLatido(c, env) {
 
 /* ---------- tareas programadas ---------- */
 
+// /metricas → resumen. /metricas sync [YYYY-MM-DD] → baja el histórico de Dropi. /metricas desde YYYY-MM-DD → fija el día en que arrancó el bot.
+async function comandoMetricas(c, env, texto) {
+  const [, sub, arg] = String(texto || '').trim().split(/\s+/);
+  if (sub === 'desde' && /^\d{4}-\d{2}-\d{2}$/.test(arg || '')) {
+    await guardarAjuste(env, 'bot_desde', arg);
+    return `Listo: cuento "con el bot" desde el ${arg}. Lo de antes sale del histórico de Dropi.`;
+  }
+  if (sub === 'sync') {
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : (await ajuste(env, 'hist_cursor')) ? null : fechaEc(ahora() - 365 * 24 * H);
+    try {
+      const r = await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde, maxLlamadas: 20 });
+      return `Histórico de Dropi: ${r.ordenes} órdenes guardadas.${r.hecho ? '' : ' Falta una parte: vuelve a mandar /metricas sync (o se completa solo en el cron).'}`;
+    } catch (e) {
+      return `No pude bajar el histórico de Dropi: ${esc(String(e.message || e).slice(0, 200))}`;
+    }
+  }
+  return textoTelegram(await calcular(env));
+}
+
+// Una vez al día refresca los últimos 60 días del histórico de Dropi (para que el panel tenga los estados al día),
+// y si quedó una bajada a medias, la sigue.
+async function cronHistorial(c, env) {
+  if (!(await ajuste(env, 'dropi_tokens'))) return;
+  const hoy = fechaEc(ahora());
+  const pendiente = await ajuste(env, 'hist_cursor');
+  if (!pendiente && (await ajuste(env, 'hist_dia')) === hoy) return;
+  if (!pendiente) await guardarAjuste(env, 'hist_dia', hoy);
+  const primeraVez = !(await ajuste(env, 'hist_sync'));
+  const dias = primeraVez ? 365 : 60;
+  await sincronizarHistorial(env, (args) => dropiTool(c, env, 'list_orders', args), { desde: pendiente ? null : fechaEc(ahora() - dias * 24 * H), maxLlamadas: 4 });
+}
+
 async function cron(c, env) {
   const t = ahora();
   const filas = await env.DB.prepare('SELECT * FROM outbox WHERE enviar_desde<=? ORDER BY enviar_desde LIMIT 40').bind(t).all();
@@ -5919,5 +5957,8 @@ async function cron(c, env) {
   await env.DB.prepare('DELETE FROM vistos WHERE creado_en<?').bind(t - 7 * 24 * H).run();
   const dropi = await seguro(() => dropiRevisarTodo(c, env), c, env, 'seguimiento en Dropi');
   const latido = c.red <= 40 ? await seguro(() => dropiLatido(c, env), c, env, 'chequeo de Dropi') : null;
+  if (c.red <= 36) {
+    try { await cronHistorial(c, env); } catch (e) { await guardarAjuste(env, 'hist_error', fmtFecha(t) + ' ' + String(e.message || e).slice(0, 200)); }
+  }
   return { ok: true, hechas, pospuestas, dropi, latido, hora_ecuador: fmtFecha(t) };
 }

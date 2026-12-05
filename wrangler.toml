@@ -11,7 +11,14 @@ routes = [
   { pattern = "www.okaa.store/cepillo*", zone_name = "okaa.store" },
   { pattern = "okaa.store/gotas*", zone_name = "okaa.store" },
   { pattern = "www.okaa.store/gotas*", zone_name = "okaa.store" },
+  { pattern = "okaa.store/panel*", zone_name = "okaa.store" },
+  { pattern = "www.okaa.store/panel*", zone_name = "okaa.store" },
 ]
+
+# Horario en que el bot escribe por su cuenta (hora de Ecuador). Las demás variables viven en el dashboard.
+[vars]
+HORA_INICIO = "8"
+HORA_FIN = "21"
 
 [[d1_databases]]
 binding = "DB"
