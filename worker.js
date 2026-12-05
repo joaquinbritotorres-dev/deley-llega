@@ -1,4 +1,5 @@
 import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, fechaEc, contar } from './metricas.js';
+import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
 import { telefonoEc, telefonoParecido, noEsDireccion, armarDireccion, faltaDeDireccion, pedirLoQueFalta, buscarDuplicado, sinCobertura } from './validar.js';
 
 const PLANTILLAS = {
@@ -506,6 +507,7 @@ export default {
     if (p === '/gotas' || p.startsWith('/gotas/')) return gotasServir(req, env, ctx, p);
     if (p === '/cepillo' && req.method === 'GET') return paginaServir(req, env, ctx, '/cepillo');
     if (p === '/panel') return servirPanel(req, env);
+    await cargarProductosD1(c, env);
     c.origen = url.origin;
     try {
       await ycCargar(c, env);
@@ -620,7 +622,7 @@ export default {
   },
   async scheduled(ev, env, ctx) {
     const c = conf(env);
-    ctx.waitUntil(seguro(async () => { await ycCargar(c, env); return cron(c, env); }, c, env, 'cron'));
+    ctx.waitUntil(seguro(async () => { await cargarProductosD1(c, env); await ycCargar(c, env); return cron(c, env); }, c, env, 'cron'));
   },
 };
 
@@ -644,6 +646,15 @@ function conf(env) {
 }
 
 /* ---------- productos ---------- */
+
+// Los productos de la tabla productos (D1) se suman a los del código. Si D1 falla, el bot sigue con los del código.
+async function cargarProductosD1(c, env) {
+  try {
+    const x = await productosActivos(env);
+    mezclarProductos(c, x.productos, x.nuevo);
+    aplicarProducto(c, c.PRODUCTO_NUEVO);
+  } catch (_) {}
+}
 
 const CAMPOS_PRODUCTO = ['PRODUCTO', 'FICHA', 'PRECIOS', 'PRECIOS_EXTRA', 'EXTRAS', 'DROPI_PRODUCTO_ID', 'DROPI_VARIACION_ID', 'UNIDAD', 'PISTA', 'INTRO'];
 
@@ -3576,6 +3587,15 @@ async function tgWebhook(upd, c, env) {
   }
   if (cmd === '/ycloud' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await ycPreparar(c, env, texto.split(/\s+/)[1]), parse_mode: 'HTML' });
   if (cmd === '/novedades' && esAdmin) return canalNovedades(c, env, null, ''); if (cmd === '/resumen' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await resumen(env), parse_mode: 'HTML' });
+  if (cmd === '/producto' && esAdmin) {
+    const dropi = {
+      listar: (args) => dropiTool(c, env, 'list_products', args),
+      items: listaDe,
+      porId: c.DROPI_TOKEN ? async (id) => productoDeDropi(await dropiProductoPorId(c, env, id)) : null,
+    };
+    const enCodigo = [...new Set([c.PRODUCTO_CLAVE, ...Object.keys(PRODUCTOS_MAS)])];
+    return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: (await comandoProducto(env, texto, dropi, enCodigo)).slice(0, 4000), parse_mode: 'HTML' });
+  }
   if (cmd === '/metricas' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoMetricas(c, env, texto), parse_mode: 'HTML' });
   if (cmd === '/dropi' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await dropiResumenTexto(c, env), parse_mode: 'HTML' });
   if (cmd === '/cerrar' && esAdmin && m.message_thread_id) {
