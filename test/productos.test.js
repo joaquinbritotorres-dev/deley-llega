@@ -154,3 +154,31 @@ test('/producto por Telegram solo le responde al admin', async () => {
   assert.match(r.text, /gotas · en el código/);
   mock.restoreAll();
 });
+
+test('casos raros: Dropi caído, nombres con < >, comandos vacíos o mal escritos', async () => {
+  olvidarCache();
+  const env = { DB: d1Falsa() };
+  const caido = { listar: async () => { throw new Error('Dropi MCP respondió 503: timeout'); }, items: (r) => r.objects };
+  assert.match(await cmd(env, caido, '/producto buscar secador'), /No pude buscar en Dropi: Dropi MCP respondió 503/);
+  const raro = { listar: async () => ({ objects: [{ id: 7, name: '<b>Secador</b> & "pro"', sale_price: 10 }] }), items: (r) => r.objects };
+  const r = await cmd(env, raro, '/producto buscar secador');
+  assert.ok(r.includes('&lt;b&gt;Secador&lt;/b&gt; &amp; "pro"'), 'escapa el HTML para Telegram');
+  assert.match(await cmd(env, raro, '/producto buscar'), /Dime qué buscar/);
+  assert.match(await cmd(env, raro, '/producto nuevo'), /Así: \/producto nuevo CLAVE ID/);
+  assert.match(await cmd(env, raro, '/producto nuevo secador abc'), /Así: \/producto nuevo CLAVE ID/);
+  assert.match(await cmd(env, raro, '/producto noexiste precios 1=10'), /No existe «noexiste»/);
+  await cmd(env, raro, '/producto nuevo Secadór-Pro 7');
+  assert.match(await cmd(env, raro, '/producto secadorpro'), /secadorpro<\/b> · borrador/, 'la clave queda sin tildes ni signos');
+  assert.match(await cmd(env, raro, '/producto secadorpro precios nada'), /Así: \/producto secadorpro precios/);
+  assert.match(await cmd(env, raro, '/producto secadorpro palabras , ,'), /Así: \/producto secadorpro palabras/);
+  assert.match(await cmd(env, raro, '/producto secadorpro inventado'), /<b>Productos<\/b>/, 'un campo que no existe muestra la ayuda');
+});
+
+test('si el producto no está en la última búsqueda, lo trae por su ID de Dropi', async () => {
+  olvidarCache();
+  const env = { DB: d1Falsa() };
+  const dropi = { listar: async () => ({ objects: [] }), items: (r) => r.objects, porId: async (id) => ({ id, nombre: 'Plancha mini', precio: 6, moneda: 'USD', variaciones: [] }) };
+  assert.match(await cmd(env, dropi, '/producto nuevo plancha 777'), /Plancha mini/);
+  const sinPorId = { listar: async () => ({ objects: [] }), items: (r) => r.objects, porId: async () => { throw new Error('404'); } };
+  assert.match(await cmd(env, sinPorId, '/producto nuevo otra 778'), /Búscalo primero/);
+});
