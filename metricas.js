@@ -13,6 +13,7 @@ export const PRECIOS_DEF = {
   ia_precio_entrada: 0.28, // USD por millón de tokens de entrada
   ia_precio_salida: 1.1, // USD por millón de tokens de salida
   wa_precio_plantilla: 0.011, // USD por plantilla de utilidad en Ecuador
+  asr_precio_segundo: 0.000032, // USD por segundo de nota de voz (qwen3-asr-flash, Pekín)
   ref_sin_confirmar_min: 0.45, // entrega típica de contraentrega sin confirmar (investigación)
   ref_sin_confirmar_max: 0.65,
 };
@@ -32,6 +33,9 @@ export const CONTADORES = {
   reenvio: 'Devueltos reenviados',
   reclamo_proveedor: 'Reclamos al proveedor',
   meta_entregado: 'Entregas avisadas a Meta',
+  nota_voz: 'Notas de voz entendidas',
+  foto_entendida: 'Fotos entendidas (dirección o casa)',
+  producto_mal: 'Producto equivocado o dañado (pasado a ti)',
 };
 
 const tablasListas = new WeakSet();
@@ -233,7 +237,9 @@ export async function calcular(env, op = {}) {
   const costoIA = (Number(ia.entrada) * p.ia_precio_entrada + Number(ia.salida) * p.ia_precio_salida) / 1e6;
   const pl = await env.DB.prepare(`SELECT COUNT(*) n FROM mensajes m JOIN pedidos p ON p.id=m.pedido_id WHERE m.tipo LIKE 'plantilla:%' AND m.creado_en>=? AND m.creado_en<? AND ${real}`).bind(t0, t1).first();
   const costoWA = (Number(pl && pl.n) || 0) * p.wa_precio_plantilla;
-  const costoTotal = costoIA + costoWA;
+  const voz = await env.DB.prepare(`SELECT COALESCE(SUM(valor),0) s FROM eventos WHERE tipo='nota_voz' AND creado_en>=? AND creado_en<?`).bind(t0, t1).first();
+  const costoVoz = (Number(voz && voz.s) || 0) * p.asr_precio_segundo;
+  const costoTotal = costoIA + costoWA + costoVoz;
 
   // Contadores de cada función
   const ev = await env.DB.prepare('SELECT tipo, COUNT(*) n FROM eventos WHERE creado_en>=? AND creado_en<? GROUP BY tipo').bind(t0, t1).all();
@@ -271,7 +277,7 @@ export async function calcular(env, op = {}) {
     ahorro,
     comoSeCalcula,
     costos: {
-      ia: costoIA, iaLlamadas: Number(ia.llamadas) || 0, iaTokens: Number(ia.entrada) + Number(ia.salida),
+      ia: costoIA, voz: costoVoz, iaLlamadas: Number(ia.llamadas) || 0, iaTokens: Number(ia.entrada) + Number(ia.salida),
       whatsapp: costoWA, plantillas: Number(pl && pl.n) || 0,
       total: costoTotal, porPedido: e.pedidos ? costoTotal / e.pedidos : null, porEntrega: e.entregados ? costoTotal / e.entregados : null,
     },
@@ -441,7 +447,7 @@ export function textoTelegram(m) {
   l.push(`<b>Devoluciones evitadas: ${num(m.evitadas)} → ahorro ${usd(m.ahorro)}</b>`);
   l.push(`<i>= ${m.comoSeCalcula}</i>`);
   l.push('');
-  l.push(`Costo IA ${usd4(m.costos.ia)} (${m.costos.iaLlamadas} llamadas) · WhatsApp ${usd4(m.costos.whatsapp)}`);
+  l.push(`Costo IA ${usd4(m.costos.ia)} (${m.costos.iaLlamadas} llamadas)${m.costos.voz ? ` · voz ${usd4(m.costos.voz)}` : ''} · WhatsApp ${usd4(m.costos.whatsapp)}`);
   l.push(`Costo por pedido: ${usd4(m.costos.porPedido)}`);
   if (m.retro && m.retro.devueltos) {
     l.push('');
@@ -550,6 +556,7 @@ ${fila('Cancelados por ti', num(e.cancelados_por_mi))}
 
 <h2>Costos</h2>
 ${fila('IA', `${usd4(m.costos.ia)} · ${m.costos.iaLlamadas} llamadas`)}
+${fila('Notas de voz a texto', usd4(m.costos.voz))}
 ${fila('Plantillas de WhatsApp', `${usd4(m.costos.whatsapp)} · ${m.costos.plantillas}`)}
 ${fila('Costo por pedido', usd4(m.costos.porPedido))}
 ${fila('Costo por entrega', usd4(m.costos.porEntrega))}

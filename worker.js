@@ -1,5 +1,6 @@
 import { asegurarTablas, guardarUsoIA, calcular, textoTelegram, servirPanel, sincronizarHistorial, sincronizarPedidos, registrarCierre, fechaEc, contar } from './metricas.js';
 import { problema, revisarCron } from './salud.js';
+import { productoEquivocado, audioDataUri, ASR_MAX_BYTES, cuerpoASR, textoDeRespuesta, segundosAudio, PROMPT_FOTO, leerFoto, textoDeFoto } from './masia.js';
 import { calcularDescuento, revisarComprobante, PROMPT_COMPROBANTE, comandoAbono } from './abono.js';
 import { abrirNovedad, alCambiarEstado, resolverNovedad, alertasPendientes, abiertas, preguntaPorTipo, textoParaDropi, textoAlerta, textoResumenNovedades, nombreDeOrden, tipoNovedad } from './novedades.js';
 import { productosActivos, mezclarProductos, comandoProducto, productoDeDropi } from './productos.js';
@@ -266,6 +267,8 @@ const RESPUESTAS = {
     `¡Listo, ${n}! Pedimos que te lo lleven a ${dir}. Si la dirección cambió, escríbemela aquí.`,
   reenvio_oferta: (n, detalle) =>
     `Hola ${n}, tu pedido (${detalle}) no se pudo entregar y regresó a bodega 😕 ¿Quieres que te lo volvamos a enviar? Responde *sí* y lo mandamos de nuevo; pagas al recibir.`,
+  producto_mal: (n, quien) =>
+    `Uy, qué pena, ${n} 😕 Ya le paso tu caso a ${quien} para que lo resuelva contigo personalmente. Si puedes, mándame una foto de lo que te llegó.`,
   calle_ok: (n) =>
     `¡Listo, ${n}! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar.`,
   comprobante_revisar: (n) =>
@@ -320,6 +323,7 @@ const DEF = {
   LLM_URL: 'https://ws-d7l3p7m9mm1n6tdx.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions',
   LLM_MODELO: 'qwen3.7-plus',
   LLM_VISION: '', // modelo para leer fotos (comprobantes); vacío = el mismo LLM_MODELO
+  LLM_ASR: 'qwen3-asr-flash', // notas de voz a texto (Model Studio, $0,000032 por segundo en Pekín)
   LLM_MAX_DIA: '30',
   LLM_RESPALDO: '',
   PRODUCTO_CLAVE: 'cepillo',
@@ -1062,7 +1066,7 @@ async function hayAntes(env, clave) {
 }
 async function llegoOtroDespues(env, tel, waId) {
   const filas = await llegadas(env, tel);
-  const mia = filas.find((f) => f.clave === `llega:${tel}:${String(waId || '').replace(/:[tc]$/, '')}`);
+  const mia = filas.find((f) => f.clave === `llega:${tel}:${String(waId || '').replace(/:[tcaf]$/, '')}`);
   return !!mia && filas.some((f) => f.clave !== mia.clave && f.tipo === 'text' && f.orden > mia.orden);
 }
 
@@ -2177,8 +2181,8 @@ async function mensajeCliente(m, contactos, c, env) {
   if (!visto.meta || visto.meta.changes === 0) return;
   const tel = m.from;
   const perfil = (contactos.find((x) => x.wa_id === tel) || {}).profile || {};
-  await waLeido(c, String(m.id).replace(/:[tc]$/, ''));
-  c.inId = String(m.id).replace(/:[tc]$/, ''); c.inT0 = ahora(); c.primeraPausa = true;
+  await waLeido(c, String(m.id).replace(/:[tcaf]$/, ''));
+  c.inId = String(m.id).replace(/:[tcaf]$/, ''); c.inT0 = ahora(); c.primeraPausa = true;
   const reenvioNum = await ajuste(env, 'reenvio:' + tel);
   const tocoVerMensaje = (m.type === 'button' && m.button && /VER_MENSAJE/i.test(m.button.payload || '')) || (m.type === 'interactive' && m.interactive && m.interactive.button_reply && m.interactive.button_reply.id === 'VER_MENSAJE');
   if (reenvioNum && !tocoVerMensaje) { const q = await pedidoPorNum(env, Number(reenvioNum)); if (q) return respuestaReenvio(m, c, env, q, tel); }
@@ -2227,6 +2231,7 @@ async function mensajeCliente(m, contactos, c, env) {
     await registrar(env, p, 'in', 'texto', texto, m.id);
     await linea(c, env, p, `👤 <b>${esc(n)}:</b> ${esc(texto)}`);
     if (enPausa) return pausaAviso(c, env, p, texto);
+    if (productoEquivocado(texto) && p.estado !== 'PENDIENTE') return pasarProductoMal(c, env, p, texto);
     const provEscrita = await provinciaEscrita(env, p, texto);
     if (provEscrita) return accionCliente('PROV:' + provEscrita, c, env, p);
     if (/acabo de pedir en okaa/i.test(texto) && p.estado !== 'CHAT') return mensajeLanding(c, env, p, texto);
@@ -2263,7 +2268,7 @@ async function mensajeCliente(m, contactos, c, env) {
     if (p.estado === 'NOVEDAD' && que === 'SI') return accionCliente('NOVEDAD_SI', c, env, p);
 
     if (await llegoOtroDespues(env, tel, m.id)) return;
-    const escribiendo = c.ia ? waEscribiendo(c, String(m.id).replace(/:[tc]$/, '')) : null;
+    const escribiendo = c.ia ? waEscribiendo(c, String(m.id).replace(/:[tcaf]$/, '')) : null;
     let venta = p.estado === 'CHAT' || FINALES.has(p.estado) ? await ventaChat(c, env, p) : null;
     if (venta && (p.estado === 'CHAT' || (FINALES.has(p.estado) && primerMensajeGenerico(texto))) && (await infoWeb(c, env, p, n))) {
       if (primerMensajeGenerico(texto)) {
@@ -2363,9 +2368,10 @@ async function mensajeCliente(m, contactos, c, env) {
     const media = m[tipo];
     await registrar(env, p, 'in', tipo, media.caption || '', m.id);
     const d = await destino(c, env, p);
-    let subido = false;
+    let subido = false, bajadaFoto = null;
     try {
       const f = await waDescargar(c, media.id);
+      if (tipo === 'image') bajadaFoto = f;
       const esFoto = tipo === 'image';
       const r = await tgArchivo(c, esFoto ? 'sendPhoto' : 'sendDocument', esFoto ? 'photo' : 'document', f.bytes, f.mime,
         media.filename || (esFoto ? 'foto.jpg' : 'archivo'), { ...d, caption: `👤 ${n}${media.caption ? ': ' + media.caption : ''}`.slice(0, 1000) });
@@ -2376,6 +2382,17 @@ async function mensajeCliente(m, contactos, c, env) {
     if (!subido) await linea(c, env, p, `👤 <b>${esc(n)}</b> mandó ${tipo === 'image' ? 'una foto' : 'un archivo'}.`);
     if (enPausa) return pausaAviso(c, env, p, tipo === 'image' ? 'mandó una foto' : 'mandó un archivo');
     const leyenda = tipo === 'image' ? String(media.caption || '').trim() : '';
+    // Qué es la foto (dirección escrita, su casa, producto dañado). null si no se entendió: sigue como antes.
+    const entenderFoto = async () => {
+      if (tipo !== 'image' || !bajadaFoto) return null;
+      const foto = await leerFotoIA(c, env, p, bajadaFoto);
+      if (foto && foto.tipo === 'producto_mal') return pasarProductoMal(c, env, p, `[foto] ${foto.texto}`);
+      const comoTexto = textoDeFoto(foto);
+      if (!comoTexto) return null;
+      await linea(c, env, p, `🖼 En la foto ${foto.tipo === 'direccion' ? 'hay una dirección' : 'se ve su casa'}: <i>${esc(foto.texto)}</i>`);
+      await contar(env, 'foto_entendida', p.id, 1);
+      return mensajeCliente({ ...m, id: m.id + ':f', type: 'text', text: { body: comoTexto } }, contactos, c, env);
+    };
     const quizaAbono = (c.abonoActivo || p.quiere_abono) && p.estado !== 'CHAT' && p.abono !== 'PAGADO' && !FINALES.has(p.estado);
     if (leyenda && !quizaAbono) {
       await env.DB.prepare(`UPDATE mensajes SET texto='[Mandó una foto]' WHERE wa_id=? AND sentido='in'`).bind(m.id).run();
@@ -2397,10 +2414,12 @@ async function mensajeCliente(m, contactos, c, env) {
       await hoja(c, env, p, { abono: 'COMPROBANTE' });
       const conDescuento = !!p.quiere_abono;
       const obligatorio = !!marcaTiempo(p, 'ABONO_OBLIGATORIO');
-      const rev = await revisarComprobanteIA(c, env, p, m);
+      const rev = await revisarComprobanteIA(c, env, p, m, bajadaFoto);
       if (rev && rev.noEs) {
         await actualizar(env, p.id, { abono: yaTenia ? 'COMPROBANTE' : (p.quiere_abono ? 'QUIERE' : '') }); p.abono = yaTenia ? 'COMPROBANTE' : (p.quiere_abono ? 'QUIERE' : '');
         await linea(c, env, p, `🤖 La IA dice que la foto no es un comprobante de transferencia. No la tomé como abono.`);
+        const r = await entenderFoto();
+        if (r !== null) return r;
         await atencion(c, env, p, true);
         return pedirTexto(c, env, p, 'imagen');
       }
@@ -2440,16 +2459,19 @@ async function mensajeCliente(m, contactos, c, env) {
       if (p.dropi_id && !['creada', 'creando'].includes(p.dropi_id)) await urgente(c, env, p, `mandó un comprobante de abono, pero la orden ${p.dropi_id} ya estaba creada: si el pago llegó, ajusta en Dropi lo que se cobra`);
       return waTexto(c, env, p, RESPUESTAS.comprobante_revisar(n));
     }
+    const entendida = await entenderFoto();
+    if (entendida !== null) return entendida;
     await atencion(c, env, p, true);
     return pedirTexto(c, env, p, 'imagen');
   }
   if (tipo === 'audio' || tipo === 'video' || tipo === 'sticker') {
     await registrar(env, p, 'in', tipo, '', m.id);
     const d = await destino(c, env, p);
-    let ok = false;
+    let ok = false, bajadaAudio = null;
     if (tipo !== 'sticker') {
       try {
         const f = await waDescargar(c, m[tipo].id);
+        if (tipo === 'audio') bajadaAudio = f;
         const voz = tipo === 'audio';
         const r = await tgArchivo(c, voz ? 'sendVoice' : 'sendVideo', voz ? 'voice' : 'video', f.bytes, f.mime, voz ? 'nota.ogg' : 'video.mp4', { ...d, caption: `👤 ${n}` });
         ok = !!r.ok;
@@ -2457,6 +2479,14 @@ async function mensajeCliente(m, contactos, c, env) {
     }
     if (!ok) await linea(c, env, p, `👤 <b>${esc(n)}</b> mandó ${tipo === 'audio' ? 'una nota de voz' : tipo === 'video' ? 'un video o GIF' : 'un sticker'}.`);
     if (enPausa) return pausaAviso(c, env, p, tipo === 'audio' ? 'mandó una nota de voz' : tipo === 'video' ? 'mandó un video' : 'mandó un sticker');
+    if (tipo === 'audio' && bajadaAudio) {
+      const dicho = await transcribirAudio(c, env, p, bajadaAudio);
+      if (dicho) {
+        await env.DB.prepare(`UPDATE mensajes SET texto=? WHERE wa_id=? AND sentido='in'`).bind(`[nota de voz] ${dicho}`.slice(0, 1000), m.id).run();
+        await linea(c, env, p, `🎤 Dijo: <i>${esc(dicho.slice(0, 600))}</i>`);
+        return mensajeCliente({ ...m, id: m.id + ':a', type: 'text', text: { body: dicho } }, contactos, c, env);
+      }
+    }
     if (p.estado === 'CHAT' && (await infoWeb(c, env, p, n))) {
       if (tipo === 'audio') await atencion(c, env, p, true);
       await programarSeguimiento(env, p);
@@ -3276,12 +3306,12 @@ async function confirmarPedido(c, env, p) {
 
 // Si la huella de Dropi dice que la mayoría de sus pedidos se devolvieron, no se despacha sin un adelanto.
 // Baja la foto de WhatsApp y le pide a la IA que lea el comprobante. null si no hay IA o algo falla (queda para revisión manual).
-async function revisarComprobanteIA(c, env, p, m) {
+async function revisarComprobanteIA(c, env, p, m, yaBajada) {
   if (!c.ia || !m || !m.image) return null;
   try {
     const fuente = m.image.link || m.image.id;
-    if (!fuente) return null;
-    const bajada = await waDescargar(c, fuente);
+    if (!fuente && !yaBajada) return null;
+    const bajada = yaBajada || (await waDescargar(c, fuente));
     const bytes = new Uint8Array(bajada.bytes);
     if (bytes.length > 4.5e6) return null;
     let bin = '';
@@ -3299,6 +3329,58 @@ async function revisarComprobanteIA(c, env, p, m) {
   } catch (e) {
     return null;
   }
+}
+
+// Nota de voz → texto con qwen3-asr-flash (misma cuenta y URL de Model Studio). null si no se puede.
+async function transcribirAudio(c, env, p, bajada) {
+  if (!c.ia || !bajada || !bajada.bytes) return null;
+  const n = bajada.bytes.byteLength || bajada.bytes.length || 0;
+  if (!n || n > ASR_MAX_BYTES) return null;
+  try {
+    const corte = new AbortController();
+    const reloj = setTimeout(() => corte.abort(), 20000);
+    let r;
+    try {
+      r = await red(c, c.LLM_URL, { method: 'POST', headers: { Authorization: `Bearer ${c.LLM_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(cuerpoASR(c.LLM_ASR, audioDataUri(bajada.bytes, bajada.mime))), signal: corte.signal });
+    } finally { clearTimeout(reloj); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { await saludIA(c, true, new Error(`voz HTTP ${r.status}: ${JSON.stringify(j.error || j).slice(0, 120)}`)); return null; }
+    await saludIA(c, false);
+    const texto = textoDeRespuesta(j);
+    await contar(env, 'nota_voz', p.id, segundosAudio(j, n));
+    return texto && texto.length > 1 ? texto.slice(0, 1500) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Foto de la clienta → qué es (dirección escrita, su casa, producto dañado...). null si no hay IA o falla.
+async function leerFotoIA(c, env, p, bajada) {
+  if (!c.ia || !bajada || !bajada.bytes) return null;
+  const u8 = new Uint8Array(bajada.bytes);
+  if (!u8.length || u8.length > 4.5e6) return null;
+  try {
+    let bin = '';
+    for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    const j = await llamarLLM(c, { model: c.LLM_VISION || c.LLM_MODELO, temperature: 0, max_tokens: 200, messages: [{ role: 'user', content: [
+      { type: 'image_url', image_url: { url: `data:${String(bajada.mime || 'image/jpeg').split(';')[0]};base64,${btoa(bin)}` } },
+      { type: 'text', text: PROMPT_FOTO },
+    ] }] }, { limite: 20000 });
+    return leerFoto(jsonDeTexto(textoDeRespuesta(j)));
+  } catch (e) {
+    return null;
+  }
+}
+
+// Le llegó otro producto o dañado: una sola respuesta, el bot se calla y te pasa el chat
+async function pasarProductoMal(c, env, p, texto) {
+  if (marcaTiempo(p, 'PROD_MAL')) { await atencion(c, env, p, true, texto); return; }
+  await guardarMarca(env, p, 'PROD_MAL:' + ahora());
+  await contar(env, 'producto_mal', p.id, 1, p.id);
+  await linea(c, env, p, `📦❗ Dice que le llegó otro producto o que llegó mal: <i>${esc(String(texto).slice(0, 300))}</i>. El bot se calla en esta conversación: te toca a ti.`);
+  await urgente(c, env, p, 'le llegó otro producto o llegó dañado');
+  await waTexto(c, env, p, RESPUESTAS.producto_mal(p.primer_nombre, c.MI_NOMBRE || 'la persona encargada'));
+  return pausar(c, env, p, true);
 }
 
 async function exigirAbono(c, env, p) {
