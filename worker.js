@@ -2127,6 +2127,8 @@ async function mensajeCliente(m, contactos, c, env) {
   if (!p) p = await unirTelefonoMalo(c, env, tel);
   if (!p) p = await chatSuelto(c, env, tel, perfil.name);
   await usarProducto(c, env, p);
+  // Si quedó pendiente el video de lo que le va a llegar (salió con la ventana de 24 h cerrada), ahora que escribió se lo mando
+  if (marcaTiempo(p, 'VIDEO_PEND') && enCamino(p) && !yaAvisado(p, 'VIDEO')) await mandarVideo(c, env, p, true);
   if (m.referral) {
     const clid = m.referral.ctwa_clid || m.referral.ctwaClid || '';
     if (clid) await guardarAjuste(env, 'ctwa:' + soloNum(tel).slice(-9), JSON.stringify({ clid, t: ahora(), ad: String(m.referral.source_id || m.referral.sourceId || '') }));
@@ -3179,20 +3181,14 @@ async function confirmarPedido(c, env, p) {
 async function revisarComprobanteIA(c, env, p, m) {
   if (!c.ia || !m || !m.image) return null;
   try {
-    let url = m.image.link || '', auth = {};
-    if (!url && m.image.id) {
-      const r = await red(c, `${c.WA_API}/${m.image.id}`, { headers: { Authorization: `Bearer ${c.WA_TOKEN}` } });
-      const j = await r.json();
-      url = j.url; auth = { Authorization: `Bearer ${c.WA_TOKEN}` };
-    }
-    if (!url) return null;
-    const img = await red(c, url, { headers: auth });
-    if (!img.ok) return null;
-    const bytes = new Uint8Array(await img.arrayBuffer());
+    const fuente = m.image.link || m.image.id;
+    if (!fuente) return null;
+    const bajada = await waDescargar(c, fuente);
+    const bytes = new Uint8Array(bajada.bytes);
     if (bytes.length > 4.5e6) return null;
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    const tipo = m.image.mime_type || img.headers.get('content-type') || 'image/jpeg';
+    const tipo = m.image.mime_type || bajada.mime || 'image/jpeg';
     const j = await llamarLLM(c, { model: c.LLM_VISION || c.LLM_MODELO, temperature: 0, max_tokens: 250, messages: [{ role: 'user', content: [
       { type: 'image_url', image_url: { url: `data:${tipo};base64,${btoa(bin)}` } },
       { type: 'text', text: PROMPT_COMPROBANTE },
@@ -3798,6 +3794,7 @@ async function tgWebhook(upd, c, env) {
     return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: (await comandoProducto(env, texto, dropi, enCodigo)).slice(0, 4000), parse_mode: 'HTML' });
   }
   if (cmd === '/abono' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoAbono(env, texto, { monto: Number(c.ABONO_MONTO), productos: Object.keys(c.productos) }), parse_mode: 'HTML' });
+  if (cmd === '/video' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, reply_to_message_id: m.message_id, text: await comandoVideo(c, env, m, texto), parse_mode: 'HTML' });
   if (cmd === '/metricas' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await comandoMetricas(c, env, texto), parse_mode: 'HTML' });
   if (cmd === '/dropi' && esAdmin) return tg(c, 'sendMessage', { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: await dropiResumenTexto(c, env), parse_mode: 'HTML' });
   if (cmd === '/cerrar' && esAdmin && m.message_thread_id) {
@@ -4563,6 +4560,7 @@ async function cambioEstado(d, c, env) {
         await urgente(c, env, p, 'el paquete salió antes del cambio que pidió');
       }
       if (!yaAvisado(p, 'DESPACHADO')) await avisoEnvio(c, env, p, 'despachado', [n, nombreTransportadora(p.transportadora), p.guia || 'pendiente']);
+      await mandarVideo(c, env, p);
       break;
     }
     case 'EN_REPARTO': {
@@ -6236,6 +6234,92 @@ async function resumenManana(c, env) {
   const lista = await abiertas(env);
   for (const n of lista) { const p = await pedidoPorId(env, n.pedido_id); n.num = p && p.num; }
   await avisarAdmin(c, `☀️ <b>Buenos días</b>\n\n${textoResumenNovedades(lista, ahora())}\n\n${await resumen(env)}`);
+}
+
+/* ---------- video "mira lo que te va a llegar" ---------- */
+
+const PLANTILLA_VIDEO = {
+  nombre: 'okaa_video_pedido',
+  texto: 'Hola {{1}}, tu pedido ya va en camino 📦 En este video puedes ver cómo es lo que te va a llegar. Cualquier duda, escríbenos por aquí.',
+};
+
+// /video PRODUCTO [texto], respondiendo a un video en Telegram: lo sube a WhatsApp y lo guarda para ese producto.
+async function comandoVideo(c, env, m, texto) {
+  const [, prodCrudo = '', ...resto] = String(texto || '').trim().split(/\s+/);
+  const prod = sinAcentos(prodCrudo).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!prod) {
+    const r = await env.DB.prepare(`SELECT clave, valor FROM ajustes WHERE clave LIKE 'video:%'`).all();
+    const l = (r.results || []).map((x) => { const v = JSON.parse(x.valor); return `• ${esc(x.clave.slice(6))}: subido ${fmtFecha(v.subido)}${v.texto ? ' · «' + esc(v.texto.slice(0, 60)) + '»' : ''}`; });
+    return `<b>Videos</b>\n${l.join('\n') || 'Todavía no hay ninguno.'}\n\nPara poner uno: responde a un video con /video PRODUCTO (y si quieres, el texto que va con el video).`;
+  }
+  if (prod === 'plantilla') {
+    const off = /^(no|off|quitar)$/i.test(resto[0] || '');
+    await guardarAjuste(env, 'plantilla_video', off ? 'no' : 'si');
+    return off ? 'Listo, ya no uso la plantilla de video: espero a que ella escriba.' : `Listo: si la ventana de 24 h está cerrada, mando el video con la plantilla <code>${PLANTILLA_VIDEO.nombre}</code> (cuesta como una plantilla de utilidad, unos $0,011).`;
+  }
+  if (!c.productos[prod]) return `No conozco el producto «${esc(prodCrudo)}». Los que hay: ${Object.keys(c.productos).map(esc).join(', ')}.`;
+  if (resto[0] === 'borrar') {
+    await env.DB.prepare('DELETE FROM ajustes WHERE clave=?').bind('video:' + prod).run();
+    return `Listo, ya no mando video del ${esc(prod)}.`;
+  }
+  const orig = m.reply_to_message || {};
+  const v = orig.video || (orig.document && /^video\//.test(orig.document.mime_type || '') ? orig.document : null) || orig.animation;
+  if (!v) return 'Responde a un video con /video PRODUCTO (mantén apretado el video → Responder).';
+  if (v.file_size && v.file_size > 16 * 1024 * 1024) return `El video pesa ${(v.file_size / 1048576).toFixed(1)} MB y WhatsApp acepta hasta 16 MB. Mándalo más corto o comprimido.`;
+  try {
+    const bajada = await tgDescargar(c, v.file_id);
+    const media = await waSubir(c, bajada.bytes, 'video/mp4', `${prod}.mp4`);
+    const datos = { media, tg: v.file_id, subido: ahora(), texto: resto.join(' ').trim().slice(0, 900) };
+    await guardarAjuste(env, 'video:' + prod, JSON.stringify(datos));
+    return `✅ Video del <b>${esc(prod)}</b> listo. Se lo mando a cada clienta cuando su pedido sale${datos.texto ? ', con este texto: «' + esc(datos.texto) + '»' : ''}.\n\n` +
+      `Si sale con la ventana de 24 h cerrada, se lo mando apenas escriba. Para mandarlo igual sin esperar, crea esta plantilla en WhatsApp Manager y cuando la aprueben escribe /video plantilla:\n` +
+      `Nombre: <code>${PLANTILLA_VIDEO.nombre}</code> · Categoría: Utilidad · Idioma: español\nEncabezado: Video\nCuerpo: <code>${esc(PLANTILLA_VIDEO.texto)}</code>`;
+  } catch (e) {
+    return `No pude subir el video: ${esc(String(e.message || e).slice(0, 200))}`;
+  }
+}
+
+// El id de un archivo subido a WhatsApp dura 30 días: pasados 25, lo vuelvo a subir desde Telegram.
+async function videoVigente(c, env, prod) {
+  const v = JSON.parse((await ajuste(env, 'video:' + prod)) || 'null');
+  if (!v) return null;
+  if (ahora() - v.subido < 25 * 24 * H) return v;
+  try {
+    const bajada = await tgDescargar(c, v.tg);
+    v.media = await waSubir(c, bajada.bytes, 'video/mp4', `${prod}.mp4`);
+    v.subido = ahora();
+    await guardarAjuste(env, 'video:' + prod, JSON.stringify(v));
+    return v;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function mandarVideo(c, env, p, escribioRecien) {
+  if (!p.telefono || yaAvisado(p, 'VIDEO')) return;
+  const v = await videoVigente(c, env, c.productoClave);
+  if (!v) return;
+  const texto = v.texto || `Mira, ${p.primer_nombre}: así es lo que te va a llegar 💖`;
+  let r = null;
+  if (escribioRecien || (ventanaAbierta(p) && !aDeshoras(c, p))) {
+    r = await waEnviar(c, env, p, { type: 'video', video: { id: v.media, caption: texto } }, 'video', `[video] ${texto}`);
+  } else if ((await ajuste(env, 'plantilla_video')) === 'si' && dentroHorario(c)) {
+    r = await waEnviar(c, env, p, { type: 'template', template: { name: PLANTILLA_VIDEO.nombre, language: { code: 'es' }, components: [
+      { type: 'header', parameters: [{ type: 'video', video: { id: v.media } }] },
+      { type: 'body', parameters: [{ type: 'text', text: p.primer_nombre || 'hola' }] },
+    ] } }, 'plantilla:video', `[video] ${PLANTILLA_VIDEO.texto.replace('{{1}}', p.primer_nombre)}`);
+  } else {
+    if (!marcaTiempo(p, 'VIDEO_PEND')) {
+      await guardarMarca(env, p, 'VIDEO_PEND:' + ahora());
+      await linea(c, env, p, `🎬 El video del producto se lo mando cuando vuelva a escribir (la ventana de 24 h está cerrada).`);
+    }
+    return;
+  }
+  if (r && r.ok) {
+    await quitarMarca(env, p, 'VIDEO_PEND');
+    await guardarMarca(env, p, 'VIDEO');
+    await contar(env, 'video_enviado', p.id, 1, p.id);
+  }
 }
 
 async function cronHistorial(c, env) {
