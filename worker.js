@@ -110,7 +110,8 @@ const RESPUESTAS = {
   confirmado: (n, total) =>
     `¡Perfecto, ${n}! 💖 Ya mandamos a preparar tu pedido.\n` +
     `Suele llegar en 2 a 7 días según tu ciudad. El mensajero te llamará desde un número desconocido, así que contéstale aunque no lo conozcas.\n` +
-    `Ten listos ${total} en efectivo para ese día. Te avisamos por aquí cuando salga.`,
+    `Ten listos ${total} en efectivo para ese día. Te avisamos por aquí cuando salga.\n` +
+    `Si cambias de opinión, avísame antes de que salga y no pasa nada 😊`,
   cambiar: (n) =>
     `Claro, ${n}. Cuéntanos aquí mismo qué cambiamos: la dirección, el teléfono o la cantidad. Nosotros lo corregimos.`,
   cambio_listo: (n, total) =>
@@ -2673,6 +2674,8 @@ async function accionCliente(payload, c, env, p) {
       await cancelarProgramados(env, p.id);
       await ponerEstado(c, env, p, 'CANCELADO', { atencion: 0 });
       await linea(c, env, p, `🔴 Canceló su pedido · ${fmtHora(ahora())}`);
+      // Antes de que salga: es un flete de devolución que no se pierde
+      if (!p.guia && (p.confirmado_en || p.dropi_id)) await contar(env, 'cancelacion_a_tiempo', p.id, 1, p.id);
       await hoja(c, env, p, { estado: 'CANCELADO' });
       await waTexto(c, env, p, RESPUESTAS.cancelado(n));
       if (p.dropi_id) return avisoDropiCancelar(c, env, p);
@@ -2845,7 +2848,7 @@ function cambioLoHagoYo(p) {
 
 async function avisoDropiCancelar(c, env, p) {
   const num = p.dropi_id && p.dropi_id !== 'creada' ? ` (${esc(p.dropi_id)})` : '';
-  await linea(c, env, p, `🧾 Ojo: la orden sigue creada en Dropi${num}. Cancélala allá antes de que la despachen. Cuando Dropi la marque cancelada cierro este tema solo; si no, escribe /cerrar.`);
+  await linea(c, env, p, `🧾 Ojo: la orden sigue creada en Dropi${num} y todavía no tiene guía. Dropi no deja cancelar por API, así que cancélala tú allá antes de que la despachen. Cuando Dropi la marque cancelada cierro este tema solo; si no, escribe /cerrar.`);
   await urgente(c, env, p, `canceló y la orden${num} sigue en Dropi: cancélala allá`);
 }
 
