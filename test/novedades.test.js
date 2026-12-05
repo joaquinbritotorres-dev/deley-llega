@@ -222,5 +222,5 @@ test('novedad "no contesta": si manda otro n√∫mero (con jerga), queda la soluci√
   assert.ok(sol);
   assert.match(sol, /Celular: <code>0987654321<\/code>/);
   assert.match(sol, /llamar al 0987654321 \(hermana\)/);
-  assert.match(red.wa.at(-1).text.body, /Le pasamos el 0987654321/);
+  assert.match(red.wa.at(-1).text.body, /Anotamos el 0987654321/);
 });

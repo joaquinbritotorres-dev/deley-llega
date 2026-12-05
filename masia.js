@@ -9,16 +9,20 @@ const EQUIVOCADO = [
   /me (llego|trajeron|enviaron|mandaron|vino|dieron|entregaron) (otr[oa]|algo (que no|distinto)|cosas que no|lo que no|un[oa]? (que no|distint[oa]))/,
   /no (es|era) (lo|el|la) que (ped|compr|orden|quer)/,
   /no me (trajeron|llego|mandaron|enviaron) lo que (ped|compr|orden)/,
-  /(llego|vino|esta|viene|lleg[oó])( todo)? (danad|rot[oa]|quebrad|aplastad|incomplet|sin funcionar|mojad)/,
-  /\bno (funciona|prende|enciende|calienta|carga|sirve)\b/,
+  /(llego|vino|esta|viene)( todo)? (danad|rot[oa]|quebrad|aplastad|incomplet|sin funcionar|mojad)/,
   /producto equivocado|se equivocaron (de|con|en)|equivocaron (el|de) (producto|pedido)/,
+  /\bno (prende|enciende|calienta)\b/, // solo un aparato prende o calienta
 ];
+// "no funciona / no carga / no sirve" solo si habla del producto (no del link, la página o la transferencia)
+const GENERICO = /\bno (funciona|carga|sirve)\b/;
+const DEL_PRODUCTO = /\b(cepillo|plancha|alisador|secador|producto|aparato|lo (cargu|prend|enchuf|use|prob)|me (llego|vino)|llego|vino)/;
 export function productoEquivocado(texto) {
   const t = sinTildes(texto).replace(/[¡!.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t) return false;
   if (/^(y )?(si|que pasa si|y que tal si) /.test(t)) return false; // hipotético: "y si no funciona?"
   if (/\?/.test(t) && /\b(si no|y si)\b/.test(t)) return false;
-  return EQUIVOCADO.some((re) => re.test(t));
+  if (EQUIVOCADO.some((re) => re.test(t))) return true;
+  return GENERICO.test(t) && DEL_PRODUCTO.test(t);
 }
 
 // Audio de WhatsApp → Data URI para qwen3-asr-flash (acepta ogg/opus, hasta 10 MB y 5 minutos).

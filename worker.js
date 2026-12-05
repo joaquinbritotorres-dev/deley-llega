@@ -2231,7 +2231,7 @@ async function mensajeCliente(m, contactos, c, env) {
     await registrar(env, p, 'in', 'texto', texto, m.id);
     await linea(c, env, p, `👤 <b>${esc(n)}:</b> ${esc(texto)}`);
     if (enPausa) return pausaAviso(c, env, p, texto);
-    if (productoEquivocado(texto) && p.estado !== 'PENDIENTE') return pasarProductoMal(c, env, p, texto);
+    if (productoEquivocado(texto) && (enCamino(p) || FINALES.has(p.estado) || p.estado === 'CHAT')) return pasarProductoMal(c, env, p, texto);
     const provEscrita = await provinciaEscrita(env, p, texto);
     if (provEscrita) return accionCliente('PROV:' + provEscrita, c, env, p);
     if (/acabo de pedir en okaa/i.test(texto) && p.estado !== 'CHAT') return mensajeLanding(c, env, p, texto);
@@ -3737,7 +3737,7 @@ async function numeroParaNovedad(c, env, p, texto) {
   const x = { ...previa, telefono: tel.local, otro: `Volver a intentar; llamar al ${tel.local}${quien ? ' (' + quien + ')' : ''}` };
   await avisarCambioDropi(c, env, p, x, `📱 Respondió a la novedad con otro número{guia}. Soluciónala en Dropi{orden}:`);
   await urgente(c, env, p, 'respondió a la novedad con otro número: soluciónala en Dropi');
-  return waTexto(c, env, p, `¡Gracias, ${p.primer_nombre}! Le pasamos el ${tel.local} a la transportadora para que vuelvan a intentar la entrega. Te aviso por aquí 💖`);
+  return waTexto(c, env, p, `¡Gracias, ${p.primer_nombre}! Anotamos el ${tel.local} para que la transportadora vuelva a intentar la entrega. Te aviso por aquí cuando quede registrado 💖`);
 }
 
 async function pedirReintento(c, env, p) {

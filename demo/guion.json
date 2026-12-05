@@ -476,12 +476,12 @@
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
-   "texto": "¡Gracias, Carmen! Le pasamos el 0987654321 a la transportadora para que vuelvan a intentar la entrega. Te aviso por aquí 💖"
+   "texto": "¡Gracias, Carmen! Anotamos el 0987654321 para que la transportadora vuelva a intentar la entrega. Te aviso por aquí cuando quede registrado 💖"
   },
   {
    "t": 1796840100000,
    "canal": "tg",
-   "texto": "<i>okaa: ¡Gracias, Carmen! Le pasamos el 0987654321 a la transportadora para que vuelvan a intentar la entrega. Te aviso por aquí 💖</i>",
+   "texto": "<i>okaa: ¡Gracias, Carmen! Anotamos el 0987654321 para que la transportadora vuelva a intentar la entrega. Te aviso por aquí cuando quede registrado 💖</i>",
    "botones": []
   },
   {

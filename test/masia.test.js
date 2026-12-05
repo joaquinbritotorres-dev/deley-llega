@@ -6,13 +6,13 @@ import { productoEquivocado, cuerpoASR, audioDataUri, textoDeRespuesta, segundos
 import worker from '../worker.js';
 
 test('reconoce "me llegó otro producto" y "llegó dañado", con jerga y faltas', () => {
-  for (const t of ['No me trajeron lo que pedí', 'me llego otro producto', 'me trajeron otra cosa', 'llego dañado el cepillo', 'vino roto', 'no prende!!', 'ya lo cargue y no calienta', 'no es lo que pedi', 'se equivocaron de producto', 'me mandaron uno que no es']) {
+  for (const t of ['No me trajeron lo que pedí', 'me llego otro producto', 'me trajeron otra cosa', 'llego dañado el cepillo', 'vino roto', 'no prende!!', 'ya lo cargue y no calienta', 'no es lo que pedi', 'se equivocaron de producto', 'me mandaron uno que no es', 'el cepillo no funciona', 'ya lo use y no sirve']) {
     assert.equal(productoEquivocado(t), true, t);
   }
 });
 
 test('no confunde preguntas antes de comprar ni mensajes normales', () => {
-  for (const t of ['y si no funciona?', 'si no prende me lo cambian?', 'que pasa si llega dañado?', 'cuando me llega', 'ok gracias', 'quiero otro mas', 'me llego hoy, gracias!', '']) {
+  for (const t of ['y si no funciona?', 'si no prende me lo cambian?', 'que pasa si llega dañado?', 'cuando me llega', 'ok gracias', 'quiero otro mas', 'me llego hoy, gracias!', '', 'el link no funciona', 'la pagina no carga', 'la transferencia no sirve en mi banco']) {
     assert.equal(productoEquivocado(t), false, t);
   }
 });
