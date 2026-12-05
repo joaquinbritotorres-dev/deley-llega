@@ -263,6 +263,8 @@ const RESPUESTAS = {
     `¡Listo, ${n}! Avisamos que lo retiras en la oficina. Llévate tu cédula y el dinero en efectivo 💖`,
   nov_domicilio: (n, dir) =>
     `¡Listo, ${n}! Pedimos que te lo lleven a ${dir}. Si la dirección cambió, escríbemela aquí.`,
+  reenvio_oferta: (n, detalle) =>
+    `Hola ${n}, tu pedido (${detalle}) no se pudo entregar y regresó a bodega 😕 ¿Quieres que te lo volvamos a enviar? Responde *sí* y lo mandamos de nuevo; pagas al recibir.`,
   calle_ok: (n) =>
     `¡Listo, ${n}! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar.`,
   comprobante_revisar: (n) =>
@@ -2176,7 +2178,8 @@ async function mensajeCliente(m, contactos, c, env) {
   await waLeido(c, String(m.id).replace(/:[tc]$/, ''));
   c.inId = String(m.id).replace(/:[tc]$/, ''); c.inT0 = ahora(); c.primeraPausa = true;
   const reenvioNum = await ajuste(env, 'reenvio:' + tel);
-  if (reenvioNum) { const q = await pedidoPorNum(env, Number(reenvioNum)); if (q) return respuestaReenvio(m, c, env, q, tel); }
+  const tocoVerMensaje = (m.type === 'button' && m.button && /VER_MENSAJE/i.test(m.button.payload || '')) || (m.type === 'interactive' && m.interactive && m.interactive.button_reply && m.interactive.button_reply.id === 'VER_MENSAJE');
+  if (reenvioNum && !tocoVerMensaje) { const q = await pedidoPorNum(env, Number(reenvioNum)); if (q) return respuestaReenvio(m, c, env, q, tel); }
 
   let p = await pedidoActivo(env, tel);
   if (!p) p = await unirTelefonoMalo(c, env, tel);
@@ -2552,11 +2555,16 @@ async function respuestaReenvio(m, c, env, q, tel) {
   await registrar(env, q, 'in', tipo === 'text' ? 'texto' : tipo, texto, m.id);
   await linea(c, env, q, `👤 <b>${esc(q.primer_nombre || '')}:</b> ${esc(texto || '[' + tipo + ']')}`);
   await env.DB.prepare('DELETE FROM ajustes WHERE clave=?').bind('reenvio:' + tel).run();
-  if (texto && interpretar(texto) === 'SI') {
+  if (texto && siClaroReenvio(texto)) {
     await env.DB.prepare(`UPDATE pedidos SET dropi_id=NULL, guia=NULL, dropi_estado=NULL, dropi_check=NULL, ultimo_aviso='', cerrado=0, atencion=0 WHERE id=?`).bind(q.id).run();
     let r = (await pedidoPorId(env, q.id)) || q;
     await ponerEstado(c, env, r, 'CONFIRMADO', { confirmado_en: ahora(), atencion: 0 });
     r = (await pedidoPorId(env, q.id)) || r;
+    await contar(env, 'reenvio', q.id, 1, q.id);
+    if (await exigirAbono(c, env, r)) {
+      await linea(c, env, r, '🔁 Aceptó el reenvío, pero su huella tiene muchas devoluciones: le pedí el abono antes de crear la orden.');
+      return;
+    }
     await linea(c, env, r, '🔁 Aceptó que le reenviemos el pedido: creo la orden nueva en Dropi.');
     await waTexto(c, env, r, RESPUESTAS.confirmado(r.primer_nombre, totalPagar(c, r)));
     await dropiDespachar(c, env, (await pedidoPorId(env, q.id)) || r, true);
@@ -2565,6 +2573,37 @@ async function respuestaReenvio(m, c, env, q, tel) {
   await guardarMarca(env, q, 'PAUSA:' + ahora());
   await actualizar(env, q.id, { atencion: 1 });
   await urgente(c, env, q, 'respondió al reenvío y no fue un sí claro: te toca responderle');
+}
+
+// Un "sí" claro al reenvío: lo que el bot ya entiende como sí, o algo que empieza con sí y no trae pregunta ni condiciones.
+function siClaroReenvio(texto) {
+  if (interpretar(texto) === 'SI') return true;
+  const t = String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  if (t.length > 80 || /[?¿]/.test(t)) return false;
+  if (!/^(s+i+|claro|dale|de una|de ley|ok|bueno|listo|por favor|porfa)\b/.test(t)) return false;
+  return !/\b(no|pero|cuando|cuanto|cambi|otra direccion|otro dia|despues|luego|mejor)\b/.test(t);
+}
+
+// Pedido devuelto: se le ofrece reenviarlo, una sola vez por número. Con la ventana de 24 h cerrada va con la
+// plantilla aprobada "Ver mensaje" y el texto le llega cuando la toca. Su respuesta la toma respuestaReenvio.
+async function ofrecerReenvio(c, env, p) {
+  if (p.estado !== 'DEVUELTO' || !p.telefono || !telefonoEc(p.telefono) || p.num == null) return;
+  if (/prueba|test/i.test(p.nombre || '') || (c.MI_WHATSAPP && soloNum(p.telefono) === soloNum(c.MI_WHATSAPP))) return;
+  const yaOfrecido = 'reenvio_ofrecido:' + p.telefono;
+  if (await ajuste(env, yaOfrecido)) return;
+  const otro = await env.DB.prepare(`SELECT 1 FROM pedidos WHERE telefono=? AND id<>? AND estado NOT IN ('CHAT','CANCELADO','ENTREGADO','DEVUELTO') LIMIT 1`).bind(p.telefono, p.id).first();
+  if (otro) return; // ya tiene otro pedido en curso
+  const texto = RESPUESTAS.reenvio_oferta(p.primer_nombre, p.detalle);
+  let r;
+  if (ventanaAbierta(p)) r = await waTexto(c, env, p, texto);
+  else {
+    await programar(env, p, 'tuyo_pendiente', ahora() + 400 * 24 * H, { texto, bot: true });
+    r = await waPlantilla(c, env, p, 'mensaje', [p.primer_nombre, p.detalle]);
+  }
+  if (!r || !r.ok) return;
+  await guardarAjuste(env, yaOfrecido, String(ahora()));
+  await guardarAjuste(env, 'reenvio:' + p.telefono, String(p.num));
+  await linea(c, env, p, `🔁 Le ofrecí reenviarle el pedido (una sola vez). Si dice que sí, creo la orden nueva; si responde otra cosa, me callo y te aviso.`);
 }
 
 async function pausar(c, env, p, aMano) {
@@ -4700,6 +4739,7 @@ async function cambioEstado(d, c, env) {
       await ponerEstado(c, env, p, 'DEVUELTO', { atencion: 0 });
       await linea(c, env, p, `↩️ Devuelto · ${fmtFecha(ahora())}`);
       await cerrarTopico(c, env, p);
+      await programar(env, p, 'reenvio_ofrecer', ahora() + 10 * 60 * 1000);
       break;
     case 'SIN_WHATSAPP':
       await marcarSinWhatsApp(c, env, p);
@@ -6532,6 +6572,10 @@ async function cron(c, env) {
         if (p.estado !== 'NOVEDAD' || p.cerrado) return;
         await linea(c, env, p, `⏳ La novedad sigue abierta desde hace 20 h. Si ya la solucionaste en Dropi, ignora esto; si no, soluciónala hoy para que no la devuelvan.`);
         return urgente(c, env, p, 'la novedad sigue abierta: soluciónala en Dropi');
+      }
+      if (o.tipo === 'reenvio_ofrecer') {
+        await borrar();
+        return ofrecerReenvio(c, env, p);
       }
       if (o.tipo === 'recordar') {
         await borrar();
