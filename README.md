@@ -28,11 +28,11 @@ Cuando Dropi marca un pedido entregado, el bot le manda a Meta un evento "Entreg
 
 El panel está en `okaa.store/panel` (con clave) y en Telegram con `/metricas`. Cuenta solo pedidos reales, sin los de prueba, y entregas y devoluciones por el día en que pasaron.
 
-Del 7 de noviembre al 5 de diciembre, con la versión anterior del bot, tuve 27 pedidos, 22 confirmados por WhatsApp (81 %), 20 despachados, 7 entregados y 8 devueltos: 47 % de entrega. Las 8 devoluciones pasaron todas por una novedad. Los avisos de WhatsApp me costaron $1,18 en total, unos 4 centavos por pedido.
+Del 7 de noviembre al 14 de diciembre tuve 16 pedidos cerrados: 7 entregados y 9 devueltos, 44 % de entrega. Las 9 devoluciones pasaron todas por una novedad, y eso son $49,50 perdidos solo en fletes. Atender cada pedido (IA y avisos de WhatsApp) me cuesta unos 4,5 centavos, y en ese tiempo el bot mandó solo 568 mensajes.
 
-En el panel hay una sección que se llama "Si el bot nuevo hubiera estado". Revisa cada pedido devuelto con sus mensajes y estados, con reglas estrictas: solo cuenta como salvable si hay evidencia, por ejemplo que la clienta dio otro día con tiempo de sobra o que la dirección no tenía calle. Si dijo que no lo quería, si no tenía la plata, si le llegó otro producto o si nunca respondió, no cuenta. Con mis pedidos reales salen 3 de 8 devoluciones salvables, y la tasa de entrega habría pasado de 47 % a 67 %.
+En el panel hay una sección que se llama "Si el bot nuevo hubiera estado". Revisa cada pedido devuelto con sus mensajes y estados, con reglas estrictas: solo cuenta como salvable si hay evidencia, por ejemplo que la clienta dio otro día con tiempo de sobra o que la dirección no tenía calle. Si dijo que no lo quería, si no tenía la plata, si le llegó otro producto o si nunca respondió, no cuenta. Con mis pedidos reales salen 4 de 9 devoluciones salvables, y la tasa de entrega habría pasado de 44 % a 69 %. Es una estimación y el panel la marca así.
 
-El ahorro del panel tampoco es una estimación: sale solo de devoluciones evitadas que se pueden contar una por una (novedades que terminaron entregadas, clientas que se arrepintieron antes de que saliera y pedidos repetidos que no se despacharon) por el flete. Antes del 14 de diciembre actualizo estos números con lo que pase ya con el bot nuevo.
+El ahorro del panel no es una estimación: sale solo de devoluciones evitadas que se pueden contar una por una (novedades que terminaron entregadas, clientas que se arrepintieron antes de que saliera y pedidos repetidos que no se despacharon) por el flete. Para el video hay un modo vertical en `okaa.store/panel?video=1`, con cada número marcado como real o estimado.
 
 ## Sirve para cualquier producto
 

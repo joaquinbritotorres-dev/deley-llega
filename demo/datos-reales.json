@@ -1,10 +1,10 @@
 {
- "nota": "Totales reales de mis pedidos del 7 nov al 5 dic, medidos el 6 dic sin pedidos de prueba. Solo números, sin datos de clientas.",
+ "nota": "Totales reales de mis pedidos del 7 nov al 14 dic, leídos del panel en vivo el 14 dic, sin pedidos de prueba. Solo números, sin datos de clientas.",
  "desde": "7 nov",
- "hasta": "5 dic",
- "antes": { "tasa": 0.4667, "entregados": 7, "devueltos": 8 },
- "perdidas": { "conNovedad": 8, "devueltos": 8, "fletes": 44 },
- "estimado": { "tasa": 0.6667, "tasaReal": 0.4667, "salvables": 3, "devueltos": 8 },
- "costo": { "porPedido": 0.044 },
- "funciones": [["avisos de WhatsApp que mandó solo", 107], ["pedidos confirmados por WhatsApp", 22], ["cancelaciones a tiempo", 2]]
+ "hasta": "14 dic",
+ "antes": { "tasa": 0.4375, "entregados": 7, "devueltos": 9 },
+ "perdidas": { "conNovedad": 9, "devueltos": 9, "fletes": 49.5 },
+ "estimado": { "tasa": 0.6875, "tasaReal": 0.4375, "salvables": 4, "devueltos": 9 },
+ "costo": { "porPedido": 0.045 },
+ "funciones": [["mensajes que mandó solo", 568], ["pedidos confirmados por WhatsApp", 22], ["alertas de novedades", 7], ["cancelaciones a tiempo", 2]]
 }

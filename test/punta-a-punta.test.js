@@ -31,7 +31,9 @@ test('pedido completo con casos reales: jerga, abono con huella, calle que falta
   assert.ok(!tg.some((t) => /Error en /.test(t)), 'sin errores escondidos');
   // El final son las tarjetas con los totales reales (no un panel inventado)
   assert.match(panel, /Mis pedidos antes del bot nuevo/);
-  assert.match(panel, /data-a="47"[^>]*>47 %</);
+  const reales = JSON.parse(readFileSync('demo/datos-reales.json', 'utf8'));
+  const tasa = Math.round(reales.antes.tasa * 100);
+  assert.ok(panel.includes(`data-a="${tasa}"`) && panel.includes(`>${tasa} %<`), 'muestra la tasa real del archivo de datos reales');
   assert.match(panel, /class="sello">ESTIMADO</);
   assert.ok(!/100 %/.test(panel), 'sin el panel falso del 100 %');
   assert.ok(!/Carmen|0991234567|0987654321/.test(panel), 'sin datos de la clienta');
