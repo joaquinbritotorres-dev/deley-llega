@@ -3,12 +3,12 @@
   {
    "t": 1796654400000,
    "canal": "escena",
-   "texto": "1. Entra el pedido"
+   "texto": "1. Entra un pedido con la dirección sin calle (caso real #8)"
   },
   {
    "t": 1796654400000,
    "canal": "tg",
-   "texto": "<b>Carmen Inventada</b> · Guayaquil\n2 unidades de Alisador y rizador okaa 2 en 1 · <b>$39.99</b>\n📍 Alborada 3era etapa, Av. Guillermo Pareja y calle 11, mz 12 villa 4\n📱 <code>099 123 4567</code>\n🕐 Pedido 7 dic 09:40",
+   "texto": "<b>Carmen Inventada</b> · Guayaquil\n2 unidades de Alisador y rizador okaa 2 en 1 · <b>$39.99</b>\n📍 Barrio La Florida\n📱 <code>099 123 4567</code>\n🕐 Pedido 7 dic 09:40",
    "botones": [
     "✅ Confirmar",
     "❌ Cancelar",
@@ -22,7 +22,7 @@
    "canal": "wa",
    "de": "bot",
    "tipo": "plantilla",
-   "texto": "Hola Carmen, somos okaa 💖\nRecibimos tu pedido: 2 unidades de Alisador y rizador okaa 2 en 1.\nTe lo enviamos a Alborada 3era etapa, Av. Guillermo Pareja y calle 11, mz 12 villa 4, Guayaquil y pagas $39.99 en efectivo cuando lo recibas.\n¿Está todo correcto para enviarlo?",
+   "texto": "Hola Carmen, somos okaa 💖\nRecibimos tu pedido: 2 unidades de Alisador y rizador okaa 2 en 1.\nTe lo enviamos a Barrio La Florida, Guayaquil y pagas $39.99 en efectivo cuando lo recibas.\n¿Está todo correcto para enviarlo?",
    "plantilla": "okaa_confirmar_pedido",
    "botones": [
     "Sí, todo correcto",
@@ -33,7 +33,7 @@
   {
    "t": 1796654700000,
    "canal": "tg",
-   "texto": "<i>okaa: Hola Carmen, somos okaa 💖\nRecibimos tu pedido: 2 unidades de Alisador y rizador okaa 2 en 1.\nTe lo enviamos a Alborada 3era etapa, Av. Guillermo Pareja y calle 11, mz 12 villa 4, Guayaquil y pagas $39.99 en efectivo cuando lo recibas.\n¿Está todo correcto para enviarlo?\n[Sí, todo correcto · Quiero cambiar algo · Cancelar pedido]</i>",
+   "texto": "<i>okaa: Hola Carmen, somos okaa 💖\nRecibimos tu pedido: 2 unidades de Alisador y rizador okaa 2 en 1.\nTe lo enviamos a Barrio La Florida, Guayaquil y pagas $39.99 en efectivo cuando lo recibas.\n¿Está todo correcto para enviarlo?\n[Sí, todo correcto · Quiero cambiar algo · Cancelar pedido]</i>",
    "botones": []
   },
   {
@@ -92,83 +92,51 @@
    ]
   },
   {
-   "t": 1796655060000,
-   "canal": "wa",
-   "de": "clienta",
-   "tipo": "text",
-   "texto": "pero q no me llegue tarde xfa"
-  },
-  {
-   "t": 1796655060000,
-   "canal": "tg",
-   "texto": "👤 <b>Carmen:</b> pero q no me llegue tarde xfa",
-   "botones": []
-  },
-  {
-   "t": 1796655060000,
-   "canal": "tg",
-   "texto": "🤖 pregunta: Te llega en 2 a 7 días según la ciudad 😊 y el mensajero te llama antes de llegar.",
-   "botones": []
-  },
-  {
-   "t": 1796655060000,
-   "canal": "wa",
-   "de": "bot",
-   "tipo": "texto",
-   "texto": "Te llega en 2 a 7 días según la ciudad 😊 y el mensajero te llama antes de llegar."
-  },
-  {
-   "t": 1796655060000,
-   "canal": "tg",
-   "texto": "<i>okaa: Te llega en 2 a 7 días según la ciudad 😊 y el mensajero te llama antes de llegar.</i>",
-   "botones": []
-  },
-  {
-   "t": 1796655060000,
+   "t": 1796655000000,
    "canal": "escena",
    "texto": "3. Huella de Dropi y abono inteligente"
   },
   {
-   "t": 1796655240000,
+   "t": 1796655180000,
    "canal": "wa",
    "de": "clienta",
    "tipo": "interactive",
    "texto": "Sí, abono"
   },
   {
-   "t": 1796655240000,
+   "t": 1796655180000,
    "canal": "tg",
    "texto": "👤 <b>Carmen:</b> Sí, abono",
    "botones": []
   },
   {
-   "t": 1796655240000,
+   "t": 1796655180000,
    "canal": "tg",
    "texto": "💵 Aceptó abonar. Espero el comprobante.",
    "botones": []
   },
   {
-   "t": 1796655240000,
+   "t": 1796655180000,
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
    "texto": "¡Genial, Carmen! Te espero con la foto del comprobante aquí mismo 💖"
   },
   {
-   "t": 1796655240000,
+   "t": 1796655180000,
    "canal": "tg",
    "texto": "<i>okaa: ¡Genial, Carmen! Te espero con la foto del comprobante aquí mismo 💖</i>",
    "botones": []
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
    "canal": "wa",
    "de": "clienta",
    "tipo": "image",
    "texto": "[foto del comprobante]"
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
    "canal": "tg",
    "texto": "💵 ¿Es el comprobante del abono? Revisa tu cuenta y confirma:",
    "botones": [
@@ -177,141 +145,152 @@
    ]
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
    "canal": "tg",
    "texto": "🤖 La IA revisó el comprobante: $5.00, fecha 2026-12-07, cuenta ******1234. Cuadra el monto, la fecha y la cuenta, así que lo di por pagado. Igual revisa tu cuenta: si no llegó, toca 🚫 No sirve.",
    "botones": []
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
-   "texto": "¡Gracias, Carmen! Recibimos tu comprobante 💖 Ya despachamos tu pedido con tu descuento. Te avisamos por aquí cuando salga."
+   "texto": "¡Gracias por confirmar, Carmen! 💖 En la dirección tenemos «Barrio La Florida, Guayaquil». ¿me pasas la calle principal y la que cruza (o una referencia)? Así el mensajero llega sin problema."
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
    "canal": "tg",
-   "texto": "<i>okaa: ¡Gracias, Carmen! Recibimos tu comprobante 💖 Ya despachamos tu pedido con tu descuento. Te avisamos por aquí cuando salga.</i>",
+   "texto": "<i>okaa: ¡Gracias por confirmar, Carmen! 💖 En la dirección tenemos «Barrio La Florida, Guayaquil». ¿me pasas la calle principal y la que cruza (o una referencia)? Así el mensajero llega sin problema.</i>",
    "botones": []
   },
   {
-   "t": 1796655960000,
+   "t": 1796655900000,
+   "canal": "tg",
+   "texto": "📍 La dirección no tiene calle («Barrio La Florida»). Le pedí la calle y una referencia antes de crear la orden. Si no responde en 3 h, la despacho igual.",
+   "botones": []
+  },
+  {
+   "t": 1796655900000,
+   "canal": "escena",
+   "texto": "4. Pide la calle antes de despachar"
+  },
+  {
+   "t": 1796656140000,
+   "canal": "wa",
+   "de": "clienta",
+   "tipo": "text",
+   "texto": "av 25 de julio y calle 9, frente al parque"
+  },
+  {
+   "t": 1796656140000,
+   "canal": "tg",
+   "texto": "👤 <b>Carmen:</b> av 25 de julio y calle 9, frente al parque",
+   "botones": []
+  },
+  {
+   "t": 1796656140000,
+   "canal": "tg",
+   "texto": "📍 Mandó la calle: Av. 25 de Julio y calle 9, La Florida, ref: frente al parque. La despacho con esa dirección.",
+   "botones": []
+  },
+  {
+   "t": 1796656140000,
+   "canal": "wa",
+   "de": "bot",
+   "tipo": "texto",
+   "texto": "¡Listo, Carmen! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar."
+  },
+  {
+   "t": 1796656140000,
+   "canal": "tg",
+   "texto": "<i>okaa: ¡Listo, Carmen! 💖 Ya lo anotamos. Despachamos tu pedido y el mensajero te llama antes de llegar.</i>",
+   "botones": []
+  },
+  {
+   "t": 1796656140000,
    "canal": "tg",
    "texto": "🚚 Hay cobertura en Guayaquil: Servientrega $7.55, Laarcourier $7.99",
    "botones": []
   },
   {
-   "t": 1796655960000,
+   "t": 1796656140000,
    "canal": "dropi",
    "texto": "Orden 91000121 creada en Dropi"
   },
   {
-   "t": 1796655960000,
+   "t": 1796656140000,
    "canal": "tg",
    "texto": "🧾 Orden creada en Dropi <code>91000121</code> · GUAYAQUIL, GUAYAS · 🚚 la transportadora la elige Dropi con tu configuración",
    "botones": []
   },
   {
-   "t": 1796655960000,
+   "t": 1796656140000,
    "canal": "escena",
-   "texto": "4. Sale el pedido con el video"
+   "texto": "5. Sale con el video del producto"
   },
   {
-   "t": 1796656260000,
+   "t": 1796656440000,
    "canal": "tg",
    "texto": "🧾 Dropi: PENDIENTE",
    "botones": []
   },
   {
-   "t": 1796656560000,
-   "canal": "wa",
-   "de": "clienta",
-   "tipo": "text",
-   "texto": "gracias!! cuando sale?"
-  },
-  {
-   "t": 1796656560000,
-   "canal": "tg",
-   "texto": "👤 <b>Carmen:</b> gracias!! cuando sale?",
-   "botones": []
-  },
-  {
-   "t": 1796656560000,
-   "canal": "tg",
-   "texto": "🤖 pregunta: Sale en las próximas horas 😊 Apenas lo entreguen a la transportadora te paso la guía por aquí.",
-   "botones": []
-  },
-  {
-   "t": 1796656560000,
-   "canal": "wa",
-   "de": "bot",
-   "tipo": "texto",
-   "texto": "Sale en las próximas horas 😊 Apenas lo entreguen a la transportadora te paso la guía por aquí."
-  },
-  {
-   "t": 1796656560000,
-   "canal": "tg",
-   "texto": "<i>okaa: Sale en las próximas horas 😊 Apenas lo entreguen a la transportadora te paso la guía por aquí.</i>",
-   "botones": []
-  },
-  {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "tg",
    "texto": "📦 Despachado · LAARCOURIER · guía LC4455",
    "botones": []
   },
   {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
    "texto": "Hola Carmen, tu paquete ya salió 📦\nLo lleva Laar Courier y suele llegar en 1 a 3 días. Te avisamos por aquí cuando esté por llegar.\nGuarda este número de seguimiento: LC4455. Cualquier duda, escríbenos aquí."
   },
   {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "tg",
    "texto": "<i>okaa: Hola Carmen, tu paquete ya salió 📦\nLo lleva Laar Courier y suele llegar en 1 a 3 días. Te avisamos por aquí cuando esté por llegar.\nGuarda este número de seguimiento: LC4455. Cualquier duda, escríbenos aquí.</i>",
    "botones": []
   },
   {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "wa",
    "de": "bot",
    "tipo": "video",
    "texto": "Mira, Carmen: así es el cepillo que te va a llegar 💖"
   },
   {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "tg",
    "texto": "<i>okaa: [video] Mira, Carmen: así es el cepillo que te va a llegar 💖</i>",
    "botones": []
   },
   {
-   "t": 1796670960000,
+   "t": 1796666940000,
    "canal": "escena",
-   "texto": "5. Día de entrega"
+   "texto": "6. \"Hoy no puedo\" → \"El dia lunes x favor\" (caso real #15)"
   },
   {
-   "t": 1796672460000,
+   "t": 1796667240000,
    "canal": "tg",
    "texto": "🧾 Dropi: GUIA_GENERADA",
    "botones": []
   },
   {
-   "t": 1796688060000,
+   "t": 1796688240000,
    "canal": "tg",
    "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\n📦 despachado: 1\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 0",
    "botones": []
   },
   {
-   "t": 1796742660000,
+   "t": 1796742840000,
    "canal": "tg",
    "texto": "📦 La orden <code>91000121</code> lleva 24 h en «GUIA_GENERADA»: el proveedor no la entrega a la transportadora. No pude escribirle al proveedor: no tengo el WhatsApp del proveedor de este producto.",
    "botones": []
   },
   {
-   "t": 1796742660000,
+   "t": 1796742840000,
    "canal": "tg",
    "texto": "👀 Carmen Inventada (#501) necesita tu respuesta: orden 91000121 con 24 h sin recoger",
    "botones": [
@@ -319,7 +298,7 @@
    ]
   },
   {
-   "t": 1796774460000,
+   "t": 1796774640000,
    "canal": "tg",
    "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
    "botones": []
@@ -365,106 +344,230 @@
    "canal": "wa",
    "de": "clienta",
    "tipo": "interactive",
-   "texto": "Sí, estaré"
+   "texto": "Hoy no puedo"
   },
   {
    "t": 1796824200000,
    "canal": "tg",
-   "texto": "👤 <b>Carmen:</b> Sí, estaré",
+   "texto": "👤 <b>Carmen:</b> Hoy no puedo",
    "botones": []
   },
   {
    "t": 1796824200000,
    "canal": "tg",
-   "texto": "🏠 Dice que sí estará en casa.",
+   "texto": "🚫 Hoy no puede recibir. Le ofrecí: otra persona, otro día o retirar en oficina.",
    "botones": []
+  },
+  {
+   "t": 1796824200000,
+   "canal": "tg",
+   "texto": "👀 Carmen Inventada (#501) necesita tu respuesta: hoy no puede recibir el paquete",
+   "botones": [
+    "Abrir conversación"
+   ]
   },
   {
    "t": 1796824200000,
    "canal": "wa",
    "de": "bot",
-   "tipo": "texto",
-   "texto": "¡Perfecto, Carmen! Nos vemos hoy 💖"
+   "tipo": "botones",
+   "texto": "No te preocupes, Carmen 😊 ¿Qué hacemos?",
+   "botones": [
+    "Recibe otra persona",
+    "Otro día",
+    "Lo retiro en oficina"
+   ]
   },
   {
    "t": 1796824200000,
    "canal": "tg",
-   "texto": "<i>okaa: ¡Perfecto, Carmen! Nos vemos hoy 💖</i>",
+   "texto": "<i>okaa: No te preocupes, Carmen 😊 ¿Qué hacemos?\n[Recibe otra persona · Otro día · Lo retiro en oficina]</i>",
    "botones": []
   },
   {
-   "t": 1796824200000,
-   "canal": "escena",
-   "texto": "6. Novedad salvada"
+   "t": 1796824260000,
+   "canal": "wa",
+   "de": "clienta",
+   "tipo": "interactive",
+   "texto": "Otro día"
   },
   {
-   "t": 1796838600000,
+   "t": 1796824260000,
+   "canal": "tg",
+   "texto": "👤 <b>Carmen:</b> Otro día",
+   "botones": []
+  },
+  {
+   "t": 1796824260000,
+   "canal": "wa",
+   "de": "bot",
+   "tipo": "texto",
+   "texto": "Perfecto, Carmen. ¿Qué día te viene mejor?"
+  },
+  {
+   "t": 1796824260000,
+   "canal": "tg",
+   "texto": "<i>okaa: Perfecto, Carmen. ¿Qué día te viene mejor?</i>",
+   "botones": []
+  },
+  {
+   "t": 1796824380000,
+   "canal": "wa",
+   "de": "clienta",
+   "tipo": "text",
+   "texto": "El dia lunes x favor"
+  },
+  {
+   "t": 1796824380000,
+   "canal": "tg",
+   "texto": "👤 <b>Carmen:</b> El dia lunes x favor",
+   "botones": []
+  },
+  {
+   "t": 1796824380000,
+   "canal": "tg",
+   "texto": "🚚 Hoy no puede recibir (guía <code>LC4455</code>). Pásalo antes de que salga el motorizado (orden <code>91000121</code>):\n📝 Entrega: El dia lunes x favor\n\n<b>Para pegar en Dropi (Solucionar novedad):</b>\nSolución: <code>Entrega: El dia lunes x favor</code>\nNombre: <code>Carmen Inventada</code>\nDirección: <code>Av. 25 de Julio y calle 9, La Florida, ref: frente al parque (antes: Barrio La Florida), Guayaquil</code>\nCelular: <code>0991234567</code>\nCuando esté hecho, toca el botón y yo le aviso a ella.",
+   "botones": [
+    "✅ Ya lo cambié en Dropi"
+   ]
+  },
+  {
+   "t": 1796824380000,
+   "canal": "wa",
+   "de": "bot",
+   "tipo": "texto",
+   "texto": "¡Listo, Carmen! Anotamos para la transportadora: te lo llevan el dia lunes. Te aviso por aquí cualquier cosa 💖"
+  },
+  {
+   "t": 1796824380000,
+   "canal": "tg",
+   "texto": "<i>okaa: ¡Listo, Carmen! Anotamos para la transportadora: te lo llevan el dia lunes. Te aviso por aquí cualquier cosa 💖</i>",
+   "botones": []
+  },
+  {
+   "t": 1796824380000,
+   "canal": "escena",
+   "texto": "7. Novedad salvada: no contesta → número de la hermana"
+  },
+  {
+   "t": 1796860980000,
+   "canal": "tg",
+   "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
+   "botones": []
+  },
+  {
+   "t": 1796947380000,
+   "canal": "tg",
+   "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
+   "botones": []
+  },
+  {
+   "t": 1797033780000,
+   "canal": "tg",
+   "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
+   "botones": []
+  },
+  {
+   "t": 1797120180000,
+   "canal": "tg",
+   "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
+   "botones": []
+  },
+  {
+   "t": 1797206580000,
+   "canal": "tg",
+   "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 1",
+   "botones": []
+  },
+  {
+   "t": 1797262200000,
    "canal": "tg",
    "texto": "⚠️ Novedad: CLIENTE NO CONTESTA",
    "botones": []
   },
   {
-   "t": 1796838600000,
+   "t": 1797262200000,
    "canal": "tg",
    "texto": "⚠️ <b>#501 Carmen Inventada</b> · Guayaquil — CLIENTE NO CONTESTA · guía LC4455 · <a href=\"https://t.me/c/1234567890/77\">abrir</a>",
    "botones": []
   },
   {
-   "t": 1796838600000,
+   "t": 1797262200000,
    "canal": "tg",
-   "texto": "⏱ Guardián: tienes hasta las 16:50 de Ecuador (05:50 en China) para solucionarla (te aviso a las 2 h y a las 3 h).",
+   "texto": "⏱ Guardián: tienes hasta las 14:30 de Ecuador (03:30 en China) para solucionarla (te aviso a las 2 h y a las 3 h).",
    "botones": [
     "✅ Ya la solucioné en Dropi"
    ]
   },
   {
-   "t": 1796838600000,
-   "canal": "wa",
-   "de": "bot",
-   "tipo": "texto",
-   "texto": "Carmen, el mensajero te llamó y no pudo comunicarse 😕 ¿Nos pasas un número donde te contesten seguro? Así lo vuelve a intentar."
+   "t": 1797262200000,
+   "canal": "tg",
+   "texto": "⚠️ Novedad: CLIENTE NO CONTESTA (guía <code>LC4455</code>). Ella ya te había pasado esto, así que no le pregunté otra vez. Soluciona la novedad en Dropi (orden <code>91000121</code>) con esto:\n📝 Entrega: El dia lunes x favor\n\n<b>Para pegar en Dropi (Solucionar novedad):</b>\nSolución: <code>Entrega: El dia lunes x favor</code>\nNombre: <code>Carmen Inventada</code>\nDirección: <code>Av. 25 de Julio y calle 9, La Florida, ref: frente al parque (antes: Barrio La Florida), Guayaquil</code>\nCelular: <code>0991234567</code>\n(Este mensaje reemplaza al anterior.)\nCuando esté hecho, toca el botón y yo le aviso a ella.",
+   "botones": [
+    "✅ Ya lo cambié en Dropi"
+   ]
   },
   {
-   "t": 1796838600000,
+   "t": 1797262200000,
+   "canal": "wa",
+   "de": "bot",
+   "tipo": "plantilla",
+   "texto": "Hola Carmen, el mensajero no pudo entregar tu paquete 😕\nNos dijeron: CLIENTE NO CONTESTA.\n¿Puede volver mañana? Si hay que corregir la dirección o el teléfono, escríbelo aquí.",
+   "plantilla": "okaa_novedad",
+   "botones": [
+    "Sí, mañana",
+    "Corregir datos"
+   ]
+  },
+  {
+   "t": 1797262200000,
    "canal": "tg",
-   "texto": "<i>okaa: Carmen, el mensajero te llamó y no pudo comunicarse 😕 ¿Nos pasas un número donde te contesten seguro? Así lo vuelve a intentar.</i>",
+   "texto": "<i>okaa: Hola Carmen, el mensajero no pudo entregar tu paquete 😕\nNos dijeron: CLIENTE NO CONTESTA.\n¿Puede volver mañana? Si hay que corregir la dirección o el teléfono, escríbelo aquí.\n[Sí, mañana · Corregir datos]</i>",
    "botones": []
   },
   {
-   "t": 1796839800000,
+   "t": 1797262200000,
+   "canal": "tg",
+   "texto": "⚠️ Novedad en la entrega de Carmen Inventada (#501): CLIENTE NO CONTESTA. Ella ya te había pasado el dato nuevo: en su tema está listo para pegar en Dropi.",
+   "botones": [
+    "Abrir conversación"
+   ]
+  },
+  {
+   "t": 1797262500000,
    "canal": "tg",
    "texto": "🧾 Dropi: NOVEDAD",
    "botones": []
   },
   {
-   "t": 1796839800000,
+   "t": 1797262500000,
    "canal": "tg",
    "texto": "ℹ️ Ya le avisé de la novedad hoy, no le mando otra. Si quieres decirle algo más, escríbele aquí.",
    "botones": []
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "wa",
    "de": "clienta",
    "tipo": "text",
    "texto": "ayy perdon tenia el cel sin bateria, llamen a mi hermana 0987654321"
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "tg",
    "texto": "👤 <b>Carmen:</b> ayy perdon tenia el cel sin bateria, llamen a mi hermana 0987654321",
    "botones": []
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "tg",
-   "texto": "📱 Respondió a la novedad con otro número (guía <code>LC4455</code>). Soluciónala en Dropi (orden <code>91000121</code>):\n☎️ Teléfono para la entrega: <code>0987654321</code>\n📝 Volver a intentar; llamar al 0987654321 (hermana)\n\n<b>Para pegar en Dropi (Solucionar novedad):</b>\nSolución: <code>Volver a intentar; llamar al 0987654321 (hermana)</code>\nNombre: <code>Carmen Inventada</code>\nDirección: <code>Alborada 3era etapa, Av. Guillermo Pareja y calle 11, mz 12 villa 4, Guayaquil</code>\nCelular: <code>0987654321</code>\nCuando esté hecho, toca el botón y yo le aviso a ella.",
+   "texto": "📱 Respondió a la novedad con otro número (guía <code>LC4455</code>). Soluciónala en Dropi (orden <code>91000121</code>):\n☎️ Teléfono para la entrega: <code>0987654321</code>\n📝 Volver a intentar; llamar al 0987654321 (hermana)\n\n<b>Para pegar en Dropi (Solucionar novedad):</b>\nSolución: <code>Volver a intentar; llamar al 0987654321 (hermana)</code>\nNombre: <code>Carmen Inventada</code>\nDirección: <code>Av. 25 de Julio y calle 9, La Florida, ref: frente al parque (antes: Barrio La Florida), Guayaquil</code>\nCelular: <code>0987654321</code>\n(Este mensaje reemplaza al anterior.)\nCuando esté hecho, toca el botón y yo le aviso a ella.",
    "botones": [
     "✅ Ya lo cambié en Dropi"
    ]
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "tg",
    "texto": "👀 Carmen Inventada (#501) necesita tu respuesta: respondió a la novedad con otro número: soluciónala en Dropi",
    "botones": [
@@ -472,90 +575,91 @@
    ]
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
    "texto": "¡Gracias, Carmen! Anotamos el 0987654321 para que la transportadora vuelva a intentar la entrega. Te aviso por aquí cuando quede registrado 💖"
   },
   {
-   "t": 1796840100000,
+   "t": 1797263700000,
    "canal": "tg",
    "texto": "<i>okaa: ¡Gracias, Carmen! Anotamos el 0987654321 para que la transportadora vuelva a intentar la entrega. Te aviso por aquí cuando quede registrado 💖</i>",
    "botones": []
   },
   {
-   "t": 1796843700000,
+   "t": 1797265500000,
    "canal": "tg",
    "texto": "✏️ Cambio hecho en Dropi: teléfono para la entrega: 0987654321",
    "botones": []
   },
   {
-   "t": 1796843700000,
+   "t": 1797265500000,
    "canal": "wa",
    "de": "bot",
    "tipo": "texto",
    "texto": "Listo, Carmen, ya le pasamos tu cambio a la transportadora: teléfono para la entrega: 0987654321 💖"
   },
   {
-   "t": 1796843700000,
+   "t": 1797265500000,
    "canal": "tg",
    "texto": "<i>okaa: Listo, Carmen, ya le pasamos tu cambio a la transportadora: teléfono para la entrega: 0987654321 💖</i>",
    "botones": []
   },
   {
-   "t": 1796845200000,
+   "t": 1797266100000,
    "canal": "tg",
    "texto": "🧾 Dropi: NOVEDAD SOLUCIONADA",
    "botones": []
   },
   {
-   "t": 1796845200000,
+   "t": 1797266100000,
    "canal": "tg",
    "texto": "📦 Despachado · LAARCOURIER · guía LC4455",
    "botones": []
   },
   {
-   "t": 1796860800000,
+   "t": 1797292800000,
    "canal": "tg",
    "texto": "☀️ <b>Buenos días</b>\n\n✅ Sin novedades abiertas.\n\n<b>Hoy</b> (Ecuador)\nsin pedidos todavía\n\nAbiertos en total: 1\n👀 Esperan tu respuesta: 0",
    "botones": []
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "tg",
-   "texto": "✅ Entregado · 10 dic 11:00",
+   "texto": "✅ Entregado · 15 dic 11:00",
    "botones": []
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "meta",
    "texto": "Meta recibió «Entregado» por $39.99"
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "tg",
    "texto": "📈 Le avisé a Meta que se entregó ($39.99, por el píxel de la web).",
    "botones": []
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "wa",
    "de": "bot",
-   "tipo": "texto",
-   "texto": "Hola Carmen, ¡gracias por tu compra! 💖\nEsperamos que disfrutes tu Alisador y rizador okaa 2 en 1. Si tienes cualquier duda, escríbenos aquí."
+   "tipo": "plantilla",
+   "texto": "Hola Carmen, ¡gracias por tu compra! 💖\nEsperamos que disfrutes tu Alisador y rizador okaa 2 en 1. Si tienes cualquier duda, escríbenos aquí.",
+   "plantilla": "okaa_entregado"
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "tg",
    "texto": "<i>okaa: Hola Carmen, ¡gracias por tu compra! 💖\nEsperamos que disfrutes tu Alisador y rizador okaa 2 en 1. Si tienes cualquier duda, escríbenos aquí.</i>",
    "botones": []
   },
   {
-   "t": 1796918400000,
+   "t": 1797350400000,
    "canal": "escena",
-   "texto": "7. Panel"
+   "texto": "8. Mis números reales"
   }
  ],
- "panel": "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex\"><title>Panel de impacto</title>\n<style>\n:root{--fondo:#fff;--texto:#16181d;--suave:#5f6672;--linea:#e6e8ec;--marca:#1f6f5c;--malo:#b54834;--caja:#f6f7f9;--banda:#d9e7e2}\n*{box-sizing:border-box}body{margin:0;background:var(--fondo);color:var(--texto);font:15px/1.45 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:20px 16px 40px}\nh1{font-size:20px;margin:0 0 2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--suave);margin:28px 0 10px;font-weight:600}\n.sub{color:var(--suave);font-size:13px}\n.grande{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}\n.tarjeta{background:var(--caja);border-radius:10px;padding:14px}\n.tarjeta .n{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}\n.tarjeta .k{color:var(--suave);font-size:13px}\n.tarjeta.marca .n{color:var(--marca)}\n.fila{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--linea)}\n.fila b{font-variant-numeric:tabular-nums;font-weight:600}\n.embudo .fila{display:grid;grid-template-columns:110px 1fr 44px;align-items:center}\n.barra{height:10px;background:var(--caja);border-radius:5px;overflow:hidden}.barra i{display:block;height:100%;background:var(--marca)}\n.embudo .malo .barra i,.barra.malo i{background:var(--malo)}.barra.gris i{background:#8a919c}\n.comp{margin-bottom:14px}.comp-k{display:flex;justify-content:space-between}.comp-k b{font-size:18px;font-variant-numeric:tabular-nums}\n.comp-n{color:var(--suave);font-size:12px;margin-top:3px}\n.pista{position:relative;margin-top:6px}.pista .barra{position:relative;background:transparent;height:14px;border-radius:4px}.pista .barra i{border-radius:4px;opacity:.92}\n.pista::before{content:\"\";position:absolute;inset:0;background:var(--caja);border-radius:4px}\n.banda{position:absolute;top:-3px;bottom:-3px;background:var(--banda);border-radius:3px}\n.leyenda{display:flex;align-items:center;gap:6px;color:var(--suave);font-size:12px;margin-top:4px}.leyenda i{display:inline-block;width:14px;height:10px;background:var(--banda);border-radius:2px}\ntable{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}\nth{font-weight:600;color:var(--suave);font-size:12px;text-align:right;padding:6px 4px;border-bottom:1px solid var(--linea)}\ntd{text-align:right;padding:8px 4px;border-bottom:1px solid var(--linea)}th:first-child,td:first-child{text-align:left}\nform{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:14px;font-size:13px;color:var(--suave)}\ninput{font:inherit;padding:6px 8px;border:1px solid var(--linea);border-radius:6px;color:var(--texto);background:var(--fondo)}\nbutton{font:inherit;padding:7px 12px;border:0;border-radius:6px;background:var(--texto);color:var(--fondo)}\n.nota{color:var(--suave);font-size:12px;margin-top:20px}\n.retro .fila span{font-size:14px}.retro b.si{color:var(--marca)}.retro b.no{color:var(--suave)}\n@media (max-width:420px){.tarjeta .n{font-size:26px}.embudo .fila{grid-template-columns:96px 1fr 40px}}\n</style></head><body><main>\n<h1>Panel de impacto</h1>\n<div class=\"sub\">De Ley Llega · 6 nov a 10 dic</div>\n<form method=\"get\"><label>Desde<br><input type=\"date\" name=\"desde\" value=\"2026-11-06\"></label><label>Hasta<br><input type=\"date\" name=\"hasta\" value=\"2026-12-10\"></label><button>Ver</button></form>\n\n<div class=\"grande\">\n  <div class=\"tarjeta marca\"><div class=\"n\">100 %</div><div class=\"k\">entrega de los confirmados por WhatsApp</div></div>\n  <div class=\"tarjeta\"><div class=\"n\">45–65 %</div><div class=\"k\">promedio de contraentrega sin confirmar</div></div>\n  <div class=\"tarjeta\"><div class=\"n\">1</div><div class=\"k\">devoluciones evitadas (contadas una por una)</div></div>\n  <div class=\"tarjeta marca\"><div class=\"n\">$5,50</div><div class=\"k\">ahorro en fletes</div></div>\n</div>\n\n<h2>Tasa de entrega</h2>\n<div class=\"comp\"><div class=\"comp-k\"><span>Confirmados por WhatsApp</span><b>100 %</b></div><div class=\"pista\"><span class=\"banda\" style=\"left:45%;width:20%\"></span><div class=\"barra bueno\"><i style=\"width:100%\"></i></div></div><div class=\"comp-n\">1 entregados de 1 cerrados</div></div><div class=\"comp\"><div class=\"comp-k\"><span>Despachados sin confirmar</span><b>—</b></div><div class=\"pista\"><span class=\"banda\" style=\"left:45%;width:20%\"></span><div class=\"barra gris\"><i style=\"width:0%\"></i></div></div><div class=\"comp-n\">0 entregados de 0 cerrados</div></div>\n<div class=\"leyenda\"><i></i> promedio de contraentrega sin confirmar (45 % a 65 %)</div>\n\n\n\n\n<h2>Semana contra semana</h2>\n<table><thead><tr><th>Semana</th><th>Pedidos</th><th>Entreg.</th><th>Devuel.</th><th>Entrega</th></tr></thead><tbody><tr><td>4 dic–10 dic</td><td>1</td><td>1</td><td>0</td><td><b>100 %</b></td></tr><tr><td>27 nov–3 dic</td><td>0</td><td>0</td><td>0</td><td><b>—</b></td></tr><tr><td>20 nov–26 nov</td><td>0</td><td>0</td><td>0</td><td><b>—</b></td></tr><tr><td>13 nov–19 nov</td><td>0</td><td>0</td><td>0</td><td><b>—</b></td></tr><tr><td>6 nov–12 nov</td><td>0</td><td>0</td><td>0</td><td><b>—</b></td></tr></tbody></table>\n\n<h2>Embudo</h2>\n<div class=\"embudo\"><div class=\"fila\"><span>Pedidos</span><div class=\"barra \"><i style=\"width:100%\"></i></div><b>1</b></div><div class=\"fila\"><span>Confirmados</span><div class=\"barra \"><i style=\"width:100%\"></i></div><b>1</b></div><div class=\"fila\"><span>Despachados</span><div class=\"barra \"><i style=\"width:100%\"></i></div><b>1</b></div><div class=\"fila\"><span>Entregados</span><div class=\"barra \"><i style=\"width:100%\"></i></div><b>1</b></div><div class=\"fila malo\"><span>Devueltos</span><div class=\"barra \"><i style=\"width:0%\"></i></div><b>0</b></div></div>\n<div class=\"fila\"><span>Confirmación por WhatsApp</span><b>100 %</b></div>\n<div class=\"fila\"><span>Tasa de entrega (todos los pedidos del bot)</span><b>100 %</b></div>\n<div class=\"fila\"><span>Tasa de devolución</span><b>0 %</b></div>\n<div class=\"fila\"><span>En camino</span><b>0</b></div>\n\n<h2>Novedades</h2>\n<div class=\"fila\"><span>Salvadas</span><b>1</b></div>\n<div class=\"fila\"><span>Perdidas</span><b>0</b></div>\n<div class=\"fila\"><span>Abiertas</span><b>0</b></div>\n<div class=\"fila\"><span>Cancelaciones a tiempo (confirmó y se arrepintió)</span><b>0</b></div>\n<div class=\"fila\"><span>Nunca contestaron</span><b>0</b></div>\n<div class=\"fila\"><span>Frenados por la huella</span><b>0</b></div>\n<div class=\"fila\"><span>Cancelados por ti</span><b>0</b></div>\n\n<h2>Costos</h2>\n<div class=\"fila\"><span>IA</span><b>$0,001 · 3 llamadas</b></div>\n<div class=\"fila\"><span>Notas de voz a texto</span><b>$0,000</b></div>\n<div class=\"fila\"><span>Plantillas de WhatsApp</span><b>$0,022 · 2</b></div>\n<div class=\"fila\"><span>Costo por pedido</span><b>$0,023</b></div>\n<div class=\"fila\"><span>Costo por entrega</span><b>$0,023</b></div>\n\n<h2>Funciones</h2>\n<div class=\"fila\"><span>Abonos recibidos</span><b>1</b></div><div class=\"fila\"><span>Teléfonos corregidos</span><b>1</b></div><div class=\"fila\"><span>Pedidos duplicados evitados</span><b>0</b></div><div class=\"fila\"><span>Direcciones completadas</span><b>0</b></div><div class=\"fila\"><span>Videos enviados</span><b>1</b></div><div class=\"fila\"><span>&quot;Sí, estoy&quot; el día de entrega</span><b>1</b></div><div class=\"fila\"><span>&quot;No voy a estar&quot; resueltos</span><b>0</b></div><div class=\"fila\"><span>Alertas del guardián de novedades</span><b>0</b></div><div class=\"fila\"><span>Devueltos reenviados</span><b>0</b></div><div class=\"fila\"><span>Reclamos al proveedor</span><b>0</b></div><div class=\"fila\"><span>Entregas avisadas a Meta</span><b>1</b></div><div class=\"fila\"><span>Notas de voz entendidas</span><b>0</b></div><div class=\"fila\"><span>Fotos entendidas (dirección o casa)</span><b>0</b></div><div class=\"fila\"><span>Producto equivocado o dañado (pasado a ti)</span><b>0</b></div>\n\n<p class=\"nota\">Ahorro = (1 novedades salvadas + 0 cancelaciones a tiempo + 0 duplicados evitados) × $5,50 de flete. Solo cuenta devoluciones evitadas que se pueden señalar una por una: novedades que terminaron entregadas, clientas que confirmaron y cancelaron antes de que saliera, y pedidos repetidos que no se despacharon. Tasa de entrega = entregados ÷ (entregados + devueltos), por el día en que se cerró cada pedido. Semana contra semana: bloques de 7 días hacia atrás desde hoy. No cuentan los pedidos de prueba.</p>\n</main></body></html>"
+ "panel": "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n<meta name=\"robots\" content=\"noindex\"><title>De Ley Llega · números</title>\n<style>\n/* Una columna vertical para grabar con el celular: cada tarjeta es un capítulo de la historia */\n:root { --crema: #F7F8F4; --papel: #FFFFFF; --verde: #1E6B45; --verde2: #164F33; --verdec: #E6F4EC; --tinta: #16241C; --gris: #5A6660; --borde: #DCE6DF; --oro: #F2A900; --oroc: #FDF3D6; --rojo: #D93B2B; color-scheme: light }\n* { box-sizing: border-box }\nbody { margin: 0; background: var(--crema); color: var(--tinta); font: 16px/1.4 -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif }\nmain { max-width: 480px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: calc(20px + env(safe-area-inset-top, 0px)) calc(40px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 16px }\n.marca { display: flex; justify-content: space-between; align-items: baseline; gap: 8px }\n.marca b { font-size: 22px; letter-spacing: -.02em; color: var(--verde2) }\n.marca span { font-size: 13px; color: var(--gris); white-space: nowrap }\n.tarjeta { background: var(--papel); border: 1px solid var(--borde); border-radius: 20px; padding: 22px 20px 24px; display: flex; flex-direction: column; gap: 6px; min-height: 64vh; justify-content: center; transition: opacity .5s ease, transform .5s ease }\n.tarjeta.estimado { background: var(--oroc); border: 2px dashed var(--oro) }\n.tarjeta.oculta { opacity: 0; transform: translateY(24px) }\n.arriba { display: flex; justify-content: space-between; align-items: center }\n.sello { font-size: 13px; font-weight: 800; letter-spacing: .12em; padding: 5px 12px; border-radius: 999px; background: var(--verde); color: #fff }\n.estimado .sello { background: var(--oro); color: var(--tinta) }\n.paso { font-size: 13px; color: var(--gris); font-variant-numeric: tabular-nums }\nh2 { margin: 10px 0 6px; font-size: 21px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }\n.n { font-size: clamp(64px, 24vw, 104px); font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--verde); font-variant-numeric: tabular-nums }\n.estimado .n { color: var(--tinta) }\n.flecha { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap }\n.flecha .antes { font-size: clamp(36px, 12vw, 52px); font-weight: 800; color: var(--gris); text-decoration: line-through; text-decoration-thickness: 3px }\n.flecha i { font-style: normal; font-size: 36px; color: var(--gris) }\n.et { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }\n.segundo { display: flex; align-items: baseline; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--borde) }\n.segundo .n { font-size: clamp(40px, 13vw, 56px); color: var(--rojo) }\n.detalle { margin: 8px 0 0; font-size: 14px; color: var(--gris) }\n.funciones { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin-top: 6px }\n.f { display: flex; flex-direction: column; min-width: 0 }\n.f .n { font-size: clamp(40px, 13vw, 56px) }\n.f .et { font-size: 14px; white-space: normal; color: var(--gris); font-weight: 500 }\n.pie { font-size: 12px; color: var(--gris); text-align: center }\n@media (prefers-reduced-motion: reduce) { .tarjeta { transition: none } }\n</style></head><body><main>\n<div class=\"marca\"><b>okaa · De Ley Llega</b><span>7 nov – 5 dic</span></div>\n\n<section class=\"tarjeta real\" data-paso=\"1\">\n  <div class=\"arriba\"><span class=\"sello\">REAL</span><span class=\"paso\">1 de 5</span></div>\n  <h2>Mis pedidos antes del bot nuevo</h2>\n  <span class=\"n\" data-a=\"47\" data-pre=\"\" data-suf=\" %\" data-dec=\"0\">47 %</span>\n  <span class=\"et\">se entregaron</span>\n  <p class=\"detalle\">7 entregados y 8 devueltos, contados en Dropi.</p>\n</section>\n\n<section class=\"tarjeta real\" data-paso=\"2\">\n  <div class=\"arriba\"><span class=\"sello\">REAL</span><span class=\"paso\">2 de 5</span></div>\n  <h2>Dónde se perdían</h2>\n  <span class=\"n\" data-a=\"8\" data-pre=\"\" data-suf=\"\" data-dec=\"0\">8</span><span class=\"et\">de 8 devoluciones pasaron por una novedad</span>\n  <div class=\"segundo\"><span class=\"n\" data-a=\"44\" data-pre=\"$\" data-suf=\"\" data-dec=\"0\">$44</span><span class=\"et\">perdidos en fletes</span></div>\n</section>\n\n<section class=\"tarjeta estimado\" data-paso=\"3\">\n  <div class=\"arriba\"><span class=\"sello\">ESTIMADO</span><span class=\"paso\">3 de 5</span></div>\n  <h2>Si el bot nuevo hubiera estado</h2>\n  <div class=\"flecha\"><span class=\"antes\">47 %</span><i>→</i><span class=\"n\" data-a=\"67\" data-pre=\"\" data-suf=\" %\" data-dec=\"0\">67 %</span></div>\n  <span class=\"et\">de entrega, estimada</span>\n  <p class=\"detalle\">Se salvaban 3 de 8 devoluciones. Revisé cada una con sus mensajes reales y solo conté las que tenían evidencia.</p>\n</section>\n\n<section class=\"tarjeta real\" data-paso=\"4\">\n  <div class=\"arriba\"><span class=\"sello\">REAL</span><span class=\"paso\">4 de 5</span></div>\n  <h2>Lo que cuesta</h2>\n  <span class=\"n\" data-a=\"4.3999999999999995\" data-pre=\"\" data-suf=\" ¢\" data-dec=\"1\">4,4 ¢</span>\n  <span class=\"et\">por pedido</span>\n  <p class=\"detalle\">IA y avisos de WhatsApp, medidos llamada por llamada.</p>\n</section>\n\n<section class=\"tarjeta real\" data-paso=\"5\">\n  <div class=\"arriba\"><span class=\"sello\">REAL</span><span class=\"paso\">5 de 5</span></div>\n  <h2>Lo que hace solo</h2>\n  <div class=\"funciones\"><div class=\"f\"><span class=\"n\" data-a=\"107\" data-pre=\"\" data-suf=\"\" data-dec=\"0\">107</span><span class=\"et\">avisos de WhatsApp que mandó solo</span></div><div class=\"f\"><span class=\"n\" data-a=\"22\" data-pre=\"\" data-suf=\"\" data-dec=\"0\">22</span><span class=\"et\">pedidos confirmados por WhatsApp</span></div><div class=\"f\"><span class=\"n\" data-a=\"2\" data-pre=\"\" data-suf=\"\" data-dec=\"0\">2</span><span class=\"et\">cancelaciones a tiempo</span></div></div>\n</section>\n\n<p class=\"pie\">Sin nombres ni teléfonos: solo números. REAL = contado en mis pedidos. ESTIMADO = revisión hacia atrás, pedido por pedido.</p>\n</main>\n<script>\n(() => {\n  const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;\n  const tarjetas = [...document.querySelectorAll('.tarjeta')];\n  const contar = (el) => {\n    const a = Number(el.dataset.a), dec = Number(el.dataset.dec || 0), pre = el.dataset.pre || '', suf = el.dataset.suf || '';\n    const t0 = performance.now(), dur = 1100;\n    const paso = (t) => { const k = Math.min(1, (t - t0) / dur), v = a * (1 - Math.pow(1 - k, 3)); el.textContent = pre + v.toFixed(dec).replace('.', ',') + suf; if (k < 1) requestAnimationFrame(paso); };\n    requestAnimationFrame(paso);\n  };\n  if (quieto) return;\n  tarjetas.forEach((t) => t.classList.add('oculta'));\n  tarjetas.forEach((t, i) => setTimeout(() => {\n    t.classList.remove('oculta');\n    t.scrollIntoView({ behavior: 'smooth', block: 'center' });\n    t.querySelectorAll('.n[data-a]').forEach(contar);\n  }, 500 + i * 2400));\n})();\n</script></body></html>"
 }

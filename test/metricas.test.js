@@ -60,7 +60,7 @@ test('clasifica los estados de Dropi', () => {
 test('calcula el embudo, la comparación y el ahorro real', async () => {
   const DB = d1Falsa();
   const env = { DB };
-  await contar(env, 'video_enviado', 'a1');
+  await contar(env, 'video_enviado', 'a1', 1, null, t('2026-11-20'));
   await sembrar(DB);
   const m = await calcular(env, { ahora: t('2026-12-05') });
 

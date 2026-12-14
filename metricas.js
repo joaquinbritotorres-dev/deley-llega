@@ -1,4 +1,5 @@
 import { analisisRetro } from './retro.js';
+import { resumenVideo, paginaVideo } from './video_panel.js';
 
 // Panel de impacto: cuenta pedidos, entregas, devoluciones, novedades y lo que cuesta el bot.
 // Solo números: nada de nombres, teléfonos ni direcciones sale de aquí.
@@ -260,12 +261,17 @@ export async function calcular(env, op = {}) {
   const comoSeCalcula = `(${novedades.salvadas} novedades salvadas + ${e.cancelados_a_tiempo} cancelaciones a tiempo + ${dup} duplicados evitados) × $${p.flete_devolucion.toFixed(2).replace('.', ',')} de flete`;
 
   // "Si el bot nuevo hubiera estado": todos los pedidos cerrados, revisados uno por uno con reglas estrictas
+  // Ajuste bot_nuevo_desde (AAAA-MM-DD): el día en que entró el bot nuevo; lo de antes es la línea base
   let retro = null;
-  try { retro = await analisisRetro(env, real); } catch (_) {}
+  const nuevoDesde = await leerAjuste(env, 'bot_nuevo_desde');
+  try { retro = await analisisRetro(env, real, /^\d{4}-\d{2}-\d{2}$/.test(nuevoDesde || '') ? inicioDiaEc(nuevoDesde) : null); if (retro) retro.hastaFecha = nuevoDesde || null; } catch (_) {}
+  // Lo que el bot mandó solo (mensajes y plantillas), para la tarjeta de "lo que hace solo"
+  const solo = await env.DB.prepare(`SELECT COUNT(*) n FROM mensajes m JOIN pedidos p ON p.id=m.pedido_id WHERE m.sentido='out' AND m.tipo<>'tu' AND m.creado_en>=? AND m.creado_en<? AND ${real}`).bind(t0, t1).first();
 
   const sync = await leerAjuste(env, 'hist_sync');
   return {
     retro,
+    mensajesBot: Number(solo && solo.n) || 0,
     rango: { desde, hasta, inicioBot, histDesde, hoy },
     embudo: e,
     novedades,
@@ -604,5 +610,6 @@ export async function servirPanel(req, env) {
   const hasta = fecha('hasta');
   const m = await calcular(env, { desde: fecha('desde'), hasta: hasta ? new Date(Date.parse(hasta) + DIA).toISOString().slice(0, 10) : null });
   m.rango.hasta = hasta || m.rango.hoy;
+  if (url.searchParams.get('video') === '1') return html(paginaVideo(resumenVideo(m)));
   return html(paginaPanel(m));
 }

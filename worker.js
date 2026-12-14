@@ -150,7 +150,7 @@ const RESPUESTAS = {
   reparto_dia: (n) =>
     `Perfecto, ${n}. ¿Qué día te viene mejor?`,
   reparto_listo: (n, que) =>
-    `¡Listo, ${n}! Le pasamos a la transportadora: ${que}. Te aviso por aquí cualquier cosa 💖`,
+    `¡Listo, ${n}! Anotamos para la transportadora: ${que}. Te aviso por aquí cualquier cosa 💖`,
   novedad_si: (n, total) =>
     `Gracias, ${n}. Pedimos que vuelvan a intentar la entrega y te aviso por aquí cuando quede registrado.\n` +
     `Ten listos ${total} en efectivo y pendiente del teléfono 💖`,
@@ -2435,6 +2435,7 @@ async function mensajeCliente(m, contactos, c, env) {
         await linea(c, env, p, `🤖 La IA revisó el comprobante: ${dinero(rev.monto)}, fecha ${esc(rev.leido.fecha)}, cuenta ${esc(rev.leido.cuenta_destino)}. Cuadra el monto, la fecha y la cuenta, así que lo di por pagado. Igual revisa tu cuenta: si no llegó, toca 🚫 No sirve.`);
         if (p.estado === 'CONFIRMADO' && !p.dropi_id) {
           await cancelarProgramados(env, p.id, ['despachar', 'abono_obligatorio']);
+          if (await pedirCalle(c, env, p)) return;
           const rr = await waTexto(c, env, p, RESPUESTAS.comprobante_recibido(n));
           await despacharYa(c, env, p);
           return rr;
@@ -3714,7 +3715,8 @@ async function respuestaReparto(c, env, p, texto) {
     que = `lo recibe ${quien}, al ${tel.local}`;
   } else {
     x = { ...previa, otro: sumarNota(previa, `Entrega: ${t.slice(0, 120)}`, 'Entrega:') };
-    que = `te lo llevan ${t.slice(0, 80)}`;
+    const dia = t.replace(/\b(x ?favor|por ?fa(vor)?|porfis|xfa|plis|please|gracias)\b/gi, ' ').replace(/[!.,]+$/g, '').replace(/\s+/g, ' ').trim() || t;
+    que = `te lo llevan ${dia.charAt(0).toLowerCase() + dia.slice(1)}`.slice(0, 100);
   }
   await quitarMarca(env, p, 'REP_PIDE');
   await quitarMarca(env, p, 'REP_PIDE_TEL');
@@ -4200,6 +4202,7 @@ async function tgAccion(q, c, env, accion, version, p, responder) {
       await quitarBotones();
       if (marcaTiempo(p, 'ABONO_OBLIGATORIO') && p.estado === 'CONFIRMADO' && !p.dropi_id) {
         await cancelarProgramados(env, p.id, ['abono_obligatorio']);
+        if (await pedirCalle(c, env, p)) return responder('Abono registrado. Le pedí la calle antes de crear la orden.');
         await despacharYa(c, env, p);
         return responder('Abono registrado. Creando la orden en Dropi.');
       }

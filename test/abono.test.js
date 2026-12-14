@@ -92,7 +92,7 @@ test('comprobante que cuadra: la IA lo da por pagado y se aplica el descuento', 
   lectura = { es_comprobante: true, monto: 5, fecha: '2026-12-07', cuenta_destino: '****1234' };
   await foto();
   assert.equal(abono(), 'PAGADO');
-  const pedido = red.ia.at(-1);
+  const pedido = red.ia.find((x) => Array.isArray(x.messages[0].content));
   assert.equal(pedido.messages[0].content[0].type, 'image_url');
   assert.match(pedido.messages[0].content[0].image_url.url, /^data:image\/jpeg;base64,/);
   assert.ok(tg().some((t) => /Cuadra el monto, la fecha y la cuenta/.test(t)));

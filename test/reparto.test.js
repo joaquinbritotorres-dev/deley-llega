@@ -88,7 +88,7 @@ test('"Otro día": anota el día para la transportadora', async () => {
   await boton('REPARTO_NO');
   await boton('REP_DIA');
   await texto('el sabado en la mañana porfa');
-  assert.match(red.wa.at(-1).text.body, /te lo llevan el sabado en la mañana/);
+  assert.match(red.wa.at(-1).text.body, /te lo llevan el sabado en la mañana\. Te aviso/);
   assert.ok(tg().some((t) => /Entrega: el sabado en la mañana porfa/.test(t)));
 });
 

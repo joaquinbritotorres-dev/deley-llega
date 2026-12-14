@@ -25,7 +25,7 @@ export function analizarDevuelto(p, msgs, cierre, dup) {
   const primera = novedades.length ? Math.min(...novedades.map((m) => m.creado_en)) : null;
   const entrantes = msgs.filter((m) => m.sentido === 'in' && ['texto', 'boton'].includes(m.tipo));
   const todoLoQueDijo = sinTildes(entrantes.map((m) => m.texto).join(' \n '));
-  const base = { num: p.num, real: 'DEVUELTO', tipo, salvable: false };
+  const base = { num: p.num, real: 'DEVUELTO', tipo, tuvoNovedad: novedades.length > 0, salvable: false };
 
   if (OTRO_PRODUCTO.test(todoLoQueDijo)) return { ...base, regla: 'otro_producto', motivo: 'Le llegó otro producto o hubo una confusión de producto: eso no lo arregla el bot.' };
   const despues = primera ? entrantes.filter((m) => m.creado_en > primera) : [];
@@ -51,10 +51,11 @@ export function analizarDevuelto(p, msgs, cierre, dup) {
 }
 
 // Corre el análisis sobre los pedidos cerrados de D1. filtro: el SQL que saca los pedidos de prueba (alias p).
-export async function analisisRetro(env, filtro = '1=1') {
+// hasta: solo pedidos hechos antes de esa fecha (ms), para que "antes del bot nuevo" no mezcle pedidos nuevos
+export async function analisisRetro(env, filtro = '1=1', hasta = null) {
   const ped = await env.DB.prepare(`SELECT p.id, p.num, p.estado, p.telefono, p.direccion, p.creado_en, p.dropi_check,
       (SELECT t FROM cierres c WHERE c.pedido_id=p.id) cierre
-    FROM pedidos p WHERE p.estado IN ('ENTREGADO','DEVUELTO') AND ${filtro} ORDER BY p.creado_en`).all();
+    FROM pedidos p WHERE p.estado IN ('ENTREGADO','DEVUELTO') AND ${filtro} AND p.creado_en < ? ORDER BY p.creado_en`).bind(hasta || 8.64e15).all();
   const filas = [];
   let entregados = 0, devueltos = 0;
   for (const p of ped.results || []) {
@@ -66,9 +67,10 @@ export async function analisisRetro(env, filtro = '1=1') {
     filas.push(analizarDevuelto(p, m.results || [], p.cierre || p.dropi_check, { repetido: !!otro }));
   }
   const salvables = filas.filter((f) => f.salvable).length;
+  const conNovedad = filas.filter((f) => f.tuvoNovedad).length;
   const cerradas = entregados + devueltos;
   return {
-    entregados, devueltos, salvables, filas,
+    entregados, devueltos, salvables, conNovedad, filas,
     tasaReal: cerradas ? entregados / cerradas : null,
     tasaConBot: cerradas ? (entregados + salvables) / cerradas : null,
   };

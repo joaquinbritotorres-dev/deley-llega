@@ -4,6 +4,7 @@
 import { writeFileSync, readFileSync } from 'node:fs';
 import { d1Falsa } from '../test/d1.js';
 import worker from '../worker.js';
+import { paginaVideo } from '../video_panel.js';
 
 const H = 3600 * 1000, MIN = 60 * 1000;
 const TEL = '593991234567'; // ficticio
@@ -22,7 +23,8 @@ function ia(cuerpo) {
     return { es_comprobante: true, monto: 5, fecha: '2026-12-07', cuenta_destino: '******1234', banco_destino: 'Banco de prueba' };
   }
   if (typeof primero === 'string' && /Lees direcciones/.test(primero)) {
-    return { es_direccion: true, ciudad: 'Guayaquil', sector: 'Alborada 3era etapa', principal: 'Av. Guillermo Pareja', secundaria: 'calle 11', numero: 'mz 12 villa 4', referencia: 'frente al parque' };
+    if (/25 de julio/i.test(texto)) return { es_direccion: true, ciudad: 'Guayaquil', sector: 'La Florida', principal: 'Av. 25 de Julio', secundaria: 'calle 9', numero: '', referencia: 'frente al parque' };
+    return { es_direccion: true, ciudad: 'Guayaquil', sector: 'La Florida', principal: '', secundaria: '', numero: '', referencia: '' };
   }
   if (/cuando sale/i.test(texto)) return { intencion: 'pregunta', respuesta: 'Sale en las próximas horas 😊 Apenas lo entreguen a la transportadora te paso la guía por aquí.' };
   if (/cuando llega|q no me llegue tarde/i.test(texto)) return { intencion: 'pregunta', respuesta: 'Te llega en 2 a 7 días según la ciudad 😊 y el mensajero te llama antes de llegar.' };
@@ -122,38 +124,40 @@ async function toco(data) { // Joaquín toca un botón en Telegram
 await DB.prepare(`INSERT INTO ajustes (clave, valor) VALUES ('dropi_tokens', ?), ('dropi_client', '{}'), ('grupo', '-1001234567890'), ('ganancia:cepillo', '12'), ('video:cepillo', ?), ('bot_desde', '2026-11-06'), ('cron_latido', ?)`)
   .bind(JSON.stringify({ access_token: 'demo', refresh_token: 'demo', vence: reloj + 365 * 24 * H }), JSON.stringify({ media: 'video-demo', tg: 'tg-demo', subido: reloj, texto: 'Mira, Carmen: así es el cepillo que te va a llegar 💖' }), String(reloj)).run();
 
-escena('1. Entra el pedido');
-await llamar(new Request('https://okaa-bot.demo/pedido', { method: 'POST', body: JSON.stringify({ id: 'demo1', num: 501, nombre: 'Carmen Inventada', telefono: '+593 99 123 4567', ciudad: 'Guayaquil', direccion: 'Alborada 3era etapa, Av. Guillermo Pareja y calle 11, mz 12 villa 4', total: '39.99', paquete: '2' }) }));
+escena('1. Entra un pedido con la dirección sin calle (caso real #8)');
+await llamar(new Request('https://okaa-bot.demo/pedido', { method: 'POST', body: JSON.stringify({ id: 'demo1', num: 501, nombre: 'Carmen Inventada', telefono: '+593 99 123 4567', ciudad: 'Guayaquil', direccion: 'Barrio La Florida', total: '39.99', paquete: '2' }) }));
 await pasar(5);
 
 escena('2. Confirma con jerga y faltas');
 await pasar(5); await escribe('siii de ley lo kiero');
-await pasar(1); await escribe('pero q no me llegue tarde xfa');
 
 escena('3. Huella de Dropi y abono inteligente');
 await pasar(3); await toca('ABONAR_SI', 'Sí, abono');
 await pasar(12); await ella({ type: 'image', image: { id: 'comprobante1', mime_type: 'image/jpeg' } }, '[foto del comprobante]');
 
-escena('4. Sale el pedido con el video');
-await pasar(10); await escribe('gracias!! cuando sale?');
-await pasar(4 * 60); await estado({ estado: 'DESPACHADO', guia: 'LC4455', transportadora: 'LAARCOURIER', dropi: 'GUIA_GENERADA' });
+escena('4. Pide la calle antes de despachar');
+await pasar(4); await escribe('av 25 de julio y calle 9, frente al parque');
 
-escena('5. Día de entrega');
+escena('5. Sale con el video del producto');
+await pasar(3 * 60); await estado({ estado: 'DESPACHADO', guia: 'LC4455', transportadora: 'LAARCOURIER', dropi: 'GUIA_GENERADA' });
+
+escena('6. "Hoy no puedo" → "El dia lunes x favor" (caso real #15)');
 await pasarHasta('2026-12-09T13:30:00Z'); await estado({ estado: 'EN_REPARTO' });
-await pasar(20); await toca('REPARTO_SI', 'Sí, estaré');
+await pasar(20); await toca('REPARTO_NO', 'Hoy no puedo');
+await pasar(1); await toca('REP_DIA', 'Otro día');
+await pasar(2); await escribe('El dia lunes x favor');
 
-escena('6. Novedad salvada');
-await pasar(4 * 60); await estado({ estado: 'NOVEDAD', motivo: 'CLIENTE NO CONTESTA' });
+escena('7. Novedad salvada: no contesta → número de la hermana');
+await pasarHasta('2026-12-14T15:30:00Z'); await estado({ estado: 'NOVEDAD', motivo: 'CLIENTE NO CONTESTA' });
 await pasar(25); await escribe('ayy perdon tenia el cel sin bateria, llamen a mi hermana 0987654321');
-await pasar(60);
+await pasar(30);
 const v = JSON.parse((await DB.prepare(`SELECT valor FROM ajustes WHERE clave='cambio:demo1'`).first() || { valor: '{}' }).valor)._v;
 if (v) await toco(`cambio_hecho:demo1:${v}`);
 estadoDropi = 'NOVEDAD SOLUCIONADA';
-await pasarHasta('2026-12-10T16:00:00Z'); await estado({ estado: 'ENTREGADO' });
+await pasarHasta('2026-12-15T16:00:00Z'); await estado({ estado: 'ENTREGADO' });
 
-escena('7. Panel');
-const r = await llamar(new Request('https://okaa.store/panel', { method: 'POST', body: new URLSearchParams({ clave: 'demo' }) }));
-const panel = await (await llamar(new Request('https://okaa.store/panel', { headers: { cookie: r.headers.get('set-cookie').split(';')[0] } }))).text();
+escena('8. Mis números reales');
+const panel = paginaVideo(JSON.parse(readFileSync(new URL('./datos-reales.json', import.meta.url), 'utf8')));
 
 for (const [i, g] of guion.entries()) {
   if (g.canal !== 'wa' || g.tipo !== 'plantilla') continue;
